@@ -31,6 +31,8 @@ export type CargoEntryStatus =
 export type ActiveModule =
   | 'dua-register'
   | 'dua-search'
+  | 'import-register'
+  | 'import-search'
   | 'cargo-entry'
   | 'correction-register'
   | 'correction-search'
@@ -345,4 +347,91 @@ export interface NotificationItem {
   documentoRef: string;
   tipo: 'info' | 'success' | 'warning' | 'error';
   leida: boolean;
+}
+
+export interface AlmacenInfo {
+  codigo: string;
+  nombre: string;
+  adminCodigo: string;
+  tipo: string;
+}
+
+export interface ProveedorExtranjero {
+  codigo: string;
+  nombre: string;
+  paisCodigo: string;
+  paisNombre: string;
+  taxId: string;
+  direccion: string;
+  email: string;
+}
+
+export interface ImportacionItem {
+  id: string;
+  sec: number;
+  codigoSA: string;
+  descripcion: string;
+  paisOrigenCodigo: string;
+  paisOrigenNombre: string;
+  unidad: string;
+  cantidad: number;
+  fobTotalUsd: number;
+  pesoKg: number;
+  tasaArancelPct: number;
+  tasaIscPct: number;
+  aplicaPreferencia: boolean;
+}
+
+export interface DeclaracionImportacion {
+  id: string;
+  fechaDeclaracion: string;
+  noDeclaracion: string;
+  adminCodigo: string;
+  adminNombre: string;
+  regimenCodigo: string;
+  regimenNombre: string;
+  acuerdoCodigo: string;
+  acuerdoNombre: string;
+  importadorNombre: string;
+  importadorDocTipo: 'RNC' | 'CED';
+  importadorDocNumero: string;
+  importadorDireccion: string;
+  importadorEmail: string;
+  agenteNombre: string;
+  agenteLicencia: string;
+  proveedorNombre: string;
+  proveedorPaisCodigo: string;
+  proveedorPaisNombre: string;
+  proveedorTaxId: string;
+  docEmbarque: string;
+  noManifiesto: string;
+  puertoEmbarque: string;
+  puertoLlegadaCodigo: string;
+  puertoLlegadaNombre: string;
+  almacenCodigo: string;
+  almacenNombre: string;
+  medioTransporte: string;
+  noContenedor: string;
+  noChasis: string;
+  items: ImportacionItem[];
+  tasaCambio: number;
+  fobTotalUsd: number;
+  fleteUsd: number;
+  seguroUsd: number;
+  otrosGastosUsd: number;
+  cifTotalUsd: number;
+  cifTotalRd: number;
+  arancelRd: number;
+  iscRd: number;
+  baseItbisRd: number;
+  itbisAduanasRd: number;
+  tasaServicioRd: number;
+  totalLiquidacionRd: number;
+  ncfImportacion606: string;
+  observacion: string;
+  estado: DuaStatus;
+  selectividad: SelectivityChannel;
+  liquidacionPagada: boolean;
+  metodoPago?: string;
+  referenciaPago?: string;
 }

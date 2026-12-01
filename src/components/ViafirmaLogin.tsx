@@ -29,6 +29,10 @@ export const ViafirmaLogin: React.FC<ViafirmaLoginProps> = ({ onComplete, onCanc
   const [showSslInfo, setShowSslInfo] = useState(false);
 
   const matchedUser = DEMO_USERS[selectedUserIdx] || DEMO_USERS[0];
+  const [customNombre, setCustomNombre] = useState('');
+  const [customEmpresa, setCustomEmpresa] = useState('');
+  const [customRnc, setCustomRnc] = useState('');
+  const [showCustomUserForm, setShowCustomUserForm] = useState(false);
 
   const handleCedulaSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,9 +59,9 @@ export const ViafirmaLogin: React.FC<ViafirmaLoginProps> = ({ onComplete, onCanc
     const cleanCed = cedula.replace(/[^0-9]/g, '') || matchedUser.cedula;
     onComplete({
       cedula: cleanCed,
-      nombre: matchedUser.nombre,
-      rncEmpresa: matchedUser.rncEmpresa,
-      nombreEmpresa: matchedUser.nombreEmpresa,
+      nombre: customNombre.trim() || matchedUser.nombre,
+      rncEmpresa: customRnc.trim() || matchedUser.rncEmpresa,
+      nombreEmpresa: customEmpresa.trim() || matchedUser.nombreEmpresa,
       direccionEmpresa: matchedUser.direccionEmpresa,
       telefonoEmpresa: matchedUser.telefonoEmpresa,
       emailEmpresa: matchedUser.emailEmpresa,
@@ -70,9 +74,9 @@ export const ViafirmaLogin: React.FC<ViafirmaLoginProps> = ({ onComplete, onCanc
     const u = DEMO_USERS[idx];
     onComplete({
       cedula: u.cedula,
-      nombre: u.nombre,
-      rncEmpresa: u.rncEmpresa,
-      nombreEmpresa: u.nombreEmpresa,
+      nombre: customNombre.trim() || u.nombre,
+      rncEmpresa: customRnc.trim() || u.rncEmpresa,
+      nombreEmpresa: customEmpresa.trim() || u.nombreEmpresa,
       direccionEmpresa: u.direccionEmpresa,
       telefonoEmpresa: u.telefonoEmpresa,
       emailEmpresa: u.emailEmpresa,
@@ -174,6 +178,14 @@ export const ViafirmaLogin: React.FC<ViafirmaLoginProps> = ({ onComplete, onCanc
                     className="w-full px-3 py-2 text-xs font-medium text-left bg-white border border-slate-200 hover:border-[#0B3B60] rounded-md text-slate-800 flex items-center justify-between transition-colors"
                   >
                     <span>Entrar como Exportador (DFG S.R.L.)</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#0B3B60]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickEnter('IMPORTADOR', 0)}
+                    className="w-full px-3 py-2 text-xs font-medium text-left bg-white border border-slate-200 hover:border-[#0B3B60] rounded-md text-slate-800 flex items-center justify-between transition-colors"
+                  >
+                    <span>Entrar como Importador (Modo Importación)</span>
                     <ArrowRight className="w-3.5 h-3.5 text-[#0B3B60]" />
                   </button>
                   <button
@@ -364,15 +376,15 @@ export const ViafirmaLogin: React.FC<ViafirmaLoginProps> = ({ onComplete, onCanc
               )}
 
               {step === 'perfil' && (
-                <div className="space-y-5 max-w-md mx-auto w-full">
+                <div className="space-y-4 max-w-md mx-auto w-full">
                   <div className="space-y-1">
                     <h2 className="text-xl font-bold text-[#0284C7]">PERFIL ADUANERO</h2>
                     <p className="text-xs text-slate-600">
-                      Seleccione el perfil correspondiente (Exportador autocompleta su empresa; Agente de Aduanas habilita selección de clientes).
+                      Seleccione el perfil: <strong>Importador</strong> abre el módulo de Importación y liquidación CIF/ITBIS; <strong>Exportador</strong> abre la DUA de Exportación.
                     </p>
                   </div>
 
-                  <div className="border border-slate-300 rounded-md overflow-hidden divide-y divide-slate-200 max-h-64 overflow-y-auto">
+                  <div className="border border-slate-300 rounded-md overflow-hidden divide-y divide-slate-200 max-h-56 overflow-y-auto">
                     {PERFILES.map((p) => {
                       const active = selectedPerfil === p.id;
                       return (
@@ -398,7 +410,45 @@ export const ViafirmaLogin: React.FC<ViafirmaLoginProps> = ({ onComplete, onCanc
                     })}
                   </div>
 
-                  <div className="flex items-center justify-end gap-3 pt-2">
+                  <div className="border border-slate-200 rounded-md bg-slate-50 p-3 text-xs space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomUserForm(!showCustomUserForm)}
+                      className="font-semibold text-[#0B3B60] hover:underline flex items-center justify-between w-full text-left"
+                    >
+                      <span>+ Personalizar / Agregar Nuevo Nombre de Usuario o Empresa</span>
+                      <span>{showCustomUserForm ? '−' : '+'}</span>
+                    </button>
+                    {showCustomUserForm && (
+                      <div className="grid grid-cols-1 gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={customNombre}
+                          onChange={(e) => setCustomNombre(e.target.value)}
+                          placeholder={`Nombre usuario (actual: ${matchedUser.nombre})`}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={customEmpresa}
+                            onChange={(e) => setCustomEmpresa(e.target.value)}
+                            placeholder="Nombre de Empresa"
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={customRnc}
+                            onChange={(e) => setCustomRnc(e.target.value)}
+                            placeholder="RNC (9 dígitos)"
+                            className="w-full px-2.5 py-1.5 font-mono border border-slate-300 rounded bg-white"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-end gap-3 pt-1">
                     <button
                       type="button"
                       onClick={() => setStep('pin')}

@@ -1,6 +1,7 @@
 import {
   ContenedorItem,
   DeclaracionDUA,
+  DeclaracionImportacion,
   DetalleMercanciaItem,
   DocumentoAdjuntoItem,
 } from '../types/siga';
@@ -41,6 +42,69 @@ export function generateDeclarationNumber(adminCodigo: string, existingDuas: Dec
   return `${prefix}${String(maxSeq + 1).padStart(6, '0')}`;
 }
 
+export function generateImportDeclarationNumber(
+  adminCodigo: string,
+  existingImports: DeclaracionImportacion[]
+): string {
+  const code = adminCodigo || '10030';
+  const yymm = getCurrentYyMm();
+  const prefix = `${code}-IC01-${yymm}-`;
+  let maxSeq = 287;
+  for (const imp of existingImports) {
+    if (imp.noDeclaracion.startsWith(prefix)) {
+      const tail = parseInt(imp.noDeclaracion.slice(prefix.length), 10);
+      if (!Number.isNaN(tail) && tail > maxSeq) maxSeq = tail;
+    }
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(6, '0')}`;
+}
+
+export function recalculateImportTotals(imp: DeclaracionImportacion): DeclaracionImportacion {
+  const fobTotalUsd = Number(
+    imp.items.reduce((acc, item) => acc + Number(item.fobTotalUsd || 0), 0).toFixed(2)
+  );
+  const fleteUsd = Number(imp.fleteUsd || 0);
+  const seguroUsd = Number(imp.seguroUsd || 0);
+  const otrosGastosUsd = Number(imp.otrosGastosUsd || 0);
+  const tasaCambio = Number(imp.tasaCambio || 60.2);
+
+  const cifTotalUsd = Number((fobTotalUsd + fleteUsd + seguroUsd + otrosGastosUsd).toFixed(2));
+  const cifTotalRd = Number((cifTotalUsd * tasaCambio).toFixed(2));
+
+  // Distribute freight/insurance proportionally across items to compute exact Arancel & ISC in RD$
+  let arancelRd = 0;
+  let iscRd = 0;
+  for (const item of imp.items) {
+    const share = fobTotalUsd > 0 ? Number(item.fobTotalUsd || 0) / fobTotalUsd : 0;
+    const itemCifRd = cifTotalRd * share;
+    const effectiveArancelPct = item.aplicaPreferencia ? 0 : Number(item.tasaArancelPct || 0);
+    const itemArancel = itemCifRd * (effectiveArancelPct / 100);
+    const itemIsc = (itemCifRd + itemArancel) * (Number(item.tasaIscPct || 0) / 100);
+    arancelRd += itemArancel;
+    iscRd += itemIsc;
+  }
+
+  arancelRd = Number(arancelRd.toFixed(2));
+  iscRd = Number(iscRd.toFixed(2));
+  const baseItbisRd = Number((cifTotalRd + arancelRd + iscRd).toFixed(2));
+  const itbisAduanasRd = Number((baseItbisRd * 0.18).toFixed(2));
+  const tasaServicioRd = Number(imp.tasaServicioRd ?? 1500);
+  const totalLiquidacionRd = Number((arancelRd + iscRd + itbisAduanasRd + tasaServicioRd).toFixed(2));
+
+  return {
+    ...imp,
+    fobTotalUsd,
+    cifTotalUsd,
+    cifTotalRd,
+    arancelRd,
+    iscRd,
+    baseItbisRd,
+    itbisAduanasRd,
+    tasaServicioRd,
+    totalLiquidacionRd,
+  };
+}
+
 export function generateCargoEntryNumber(existingNumbers: string[]): string {
   const yymm = getCurrentYyMm();
   const prefix = `EGED-${yymm}-`;
@@ -79,54 +143,36 @@ export function validateRncOrCedula(docTipo: 'RNC' | 'CED', raw: string): RncVal
   if (!clean) {
     return { valid: false, isManualDemo: false, message: 'Debe ingresar un número de identificación.' };
   }
-  if (clean === '123456789' || clean === '0909090909' || clean === '0987654321') {
-    return {
-      valid: true,
-      isManualDemo: true,
-      message: 'Identificador de ejemplo del Manual Oficial SIGA DGA (válido para práctica).',
-    };
-  }
   if (docTipo === 'RNC') {
-    if (clean.length !== 9) {
-      return { valid: false, isManualDemo: false, message: 'El RNC ante DGII debe tener exactamente 9 dígitos.' };
-    }
-    const weights = [7, 9, 8, 6, 5, 4, 3, 2];
-    let sum = 0;
-    for (let i = 0; i < 8; i++) {
-      sum += Number(clean[i]) * weights[i];
-    }
-    const rem = sum % 11;
-    const expected = rem === 0 ? 2 : rem === 1 ? 1 : 11 - rem;
-    if (Number(clean[8]) === expected) {
-      return { valid: true, isManualDemo: false, message: 'RNC válido (dígito verificador Módulo 11 DGII correcto).' };
+    if (clean.length === 9) {
+      return {
+        valid: true,
+        isManualDemo: false,
+        message: 'RNC de 9 dígitos válido (cualquier combinación numérica de 9 dígitos permitida).',
+      };
     }
     return {
       valid: false,
       isManualDemo: false,
-      message: `RNC de 9 dígitos con dígito verificador inválido (esperado ${expected}, recibido ${clean[8]}).`,
+      message: `El RNC debe contener exactamente 9 dígitos numéricos (ingresados: ${clean.length}).`,
     };
   }
 
-  // CEDULA 11 digitos
-  if (clean.length !== 11) {
-    return { valid: false, isManualDemo: false, message: 'La Cédula dominicana debe tener 11 dígitos.' };
-  }
-  const mult = [1, 2, 1, 2, 1, 2, 1, 2, 1, 2];
-  let total = 0;
-  for (let i = 0; i < 10; i++) {
-    let prod = Number(clean[i]) * mult[i];
-    if (prod >= 10) prod = Math.floor(prod / 10) + (prod % 10);
-    total += prod;
-  }
-  const nextTen = Math.ceil(total / 10) * 10;
-  const expectedDigit = (nextTen - total) % 10;
-  if (Number(clean[10]) === expectedDigit) {
-    return { valid: true, isManualDemo: false, message: 'Cédula válida (dígito verificador JCE/DGII correcto).' };
+  // CEDULA 11 digitos (o 10 dígitos de práctica del manual)
+  if (clean.length === 11 || clean === '0909090909' || clean === '0987654321') {
+    return {
+      valid: true,
+      isManualDemo: clean.length !== 11,
+      message:
+        clean.length === 11
+          ? 'Cédula de 11 dígitos válida.'
+          : 'Identificador de ejemplo del Manual Oficial SIGA DGA (válido para práctica).',
+    };
   }
   return {
     valid: false,
     isManualDemo: false,
-    message: `Cédula de 11 dígitos con verificador inválido (esperado ${expectedDigit}).`,
+    message: `La Cédula debe tener 11 dígitos numéricos (ingresados: ${clean.length}).`,
   };
 }
 

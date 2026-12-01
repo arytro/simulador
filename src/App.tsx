@@ -25,6 +25,7 @@ import {
   CargoEntryStatus,
   CorrectionStatus,
   DeclaracionDUA,
+  DeclaracionImportacion,
   DuaStatus,
   NotificationItem,
   SessionUser,
@@ -34,17 +35,20 @@ import {
   INITIAL_CARGA_ENTRADA,
   INITIAL_CORRECCIONES,
   INITIAL_DUAS,
+  INITIAL_IMPORTACIONES,
   INITIAL_NOTIFICATIONS,
 } from './data/catalogs';
 import {
   generateCargoEntryNumber,
   generateCorrectionNumber,
   generateDeclarationNumber,
+  generateImportDeclarationNumber,
   getTodayDdMmYyyy,
 } from './utils/duaXml';
 import { ViafirmaLogin } from './components/ViafirmaLogin';
 import { DuaFormView } from './components/DuaFormView';
 import { DuaSearchAndDetailView } from './components/DuaSearchAndDetailView';
+import { ImportacionView } from './components/ImportacionView';
 import { CargoEntryView } from './components/CargoEntryView';
 import { CorrectionRequestView } from './components/CorrectionRequestView';
 import { MyPageView } from './components/MyPageView';
@@ -57,6 +61,7 @@ const STORAGE_KEY = 'siga_dua_dgii_sim_v1';
 interface StoredState {
   sessionUser: SessionUser | null;
   duas: DeclaracionDUA[];
+  importaciones: DeclaracionImportacion[];
   cargaEntrada: CargaEntradaRegistro[];
   correcciones: SolicitudCorreccion[];
   notifications: NotificationItem[];
@@ -66,9 +71,24 @@ function loadInitialState(): StoredState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as StoredState;
+      const parsed = JSON.parse(raw) as Partial<StoredState>;
       if (parsed && Array.isArray(parsed.duas)) {
-        return parsed;
+        return {
+          sessionUser: parsed.sessionUser ?? null,
+          duas: parsed.duas,
+          importaciones: Array.isArray(parsed.importaciones)
+            ? parsed.importaciones
+            : INITIAL_IMPORTACIONES,
+          cargaEntrada: Array.isArray(parsed.cargaEntrada)
+            ? parsed.cargaEntrada
+            : INITIAL_CARGA_ENTRADA,
+          correcciones: Array.isArray(parsed.correcciones)
+            ? parsed.correcciones
+            : INITIAL_CORRECCIONES,
+          notifications: Array.isArray(parsed.notifications)
+            ? parsed.notifications
+            : INITIAL_NOTIFICATIONS,
+        };
       }
     }
   } catch {
@@ -77,6 +97,7 @@ function loadInitialState(): StoredState {
   return {
     sessionUser: null,
     duas: INITIAL_DUAS,
+    importaciones: INITIAL_IMPORTACIONES,
     cargaEntrada: INITIAL_CARGA_ENTRADA,
     correcciones: INITIAL_CORRECCIONES,
     notifications: INITIAL_NOTIFICATIONS,
@@ -89,11 +110,14 @@ export default function App() {
   const [showViafirmaLogin, setShowViafirmaLogin] = useState<boolean>(!initial.sessionUser);
 
   const [duas, setDuas] = useState<DeclaracionDUA[]>(initial.duas);
+  const [importaciones, setImportaciones] = useState<DeclaracionImportacion[]>(initial.importaciones);
   const [cargaEntrada, setCargaEntrada] = useState<CargaEntradaRegistro[]>(initial.cargaEntrada);
   const [correcciones, setCorrecciones] = useState<SolicitudCorreccion[]>(initial.correcciones);
   const [notifications, setNotifications] = useState<NotificationItem[]>(initial.notifications);
 
-  const [activeModule, setActiveModule] = useState<ActiveModule>('dua-register');
+  const [activeModule, setActiveModule] = useState<ActiveModule>(() =>
+    initial.sessionUser?.perfil === 'IMPORTADOR' ? 'import-register' : 'dua-register'
+  );
   const [editingDua, setEditingDua] = useState<DeclaracionDUA | null>(null);
   const [selectedDuaId, setSelectedDuaId] = useState<string | null>(null);
   const [preselectedCorrDuaNo, setPreselectedCorrDuaNo] = useState<string | null>(null);
@@ -102,13 +126,19 @@ export default function App() {
   const [printTargetDua, setPrintTargetDua] = useState<DeclaracionDUA | null>(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [exportExpanded, setExportExpanded] = useState(true);
+  const [exportExpanded, setExportExpanded] = useState(
+    initial.sessionUser?.perfil !== 'IMPORTADOR'
+  );
+  const [importExpanded, setImportExpanded] = useState(
+    initial.sessionUser?.perfil === 'IMPORTADOR'
+  );
 
   useEffect(() => {
     try {
       const state: StoredState = {
         sessionUser,
         duas,
+        importaciones,
         cargaEntrada,
         correcciones,
         notifications,
@@ -117,7 +147,7 @@ export default function App() {
     } catch {
       // ignore storage quota errors
     }
-  }, [sessionUser, duas, cargaEntrada, correcciones, notifications]);
+  }, [sessionUser, duas, importaciones, cargaEntrada, correcciones, notifications]);
 
   const pushNotification = (
     titulo: string,
@@ -145,6 +175,15 @@ export default function App() {
     setSessionUser(user);
     setShowViafirmaLogin(false);
     setEditingDua(null);
+    if (user.perfil === 'IMPORTADOR') {
+      setImportExpanded(true);
+      setExportExpanded(false);
+      setActiveModule('import-register');
+    } else {
+      setExportExpanded(true);
+      setImportExpanded(false);
+      setActiveModule('dua-register');
+    }
   };
 
   const handleSaveTemporal = (draft: DeclaracionDUA): DeclaracionDUA => {
@@ -329,15 +368,103 @@ export default function App() {
     }
   };
 
+  const handleSaveImportTemporal = (draft: DeclaracionImportacion): DeclaracionImportacion => {
+    const exists = importaciones.some((i) => i.id === draft.id);
+    const saved: DeclaracionImportacion = {
+      ...draft,
+      noDeclaracion:
+        draft.noDeclaracion || generateImportDeclarationNumber(draft.adminCodigo, importaciones),
+      estado: 'Temporal',
+    };
+    setImportaciones((prev) =>
+      exists ? prev.map((i) => (i.id === saved.id ? saved : i)) : [saved, ...prev]
+    );
+    pushNotification(
+      'Importación Guardada (Temporal)',
+      `El borrador de importación ${saved.noDeclaracion} fue guardado.`,
+      saved.noDeclaracion,
+      'info'
+    );
+    return saved;
+  };
+
+  const handlePresentImport = (draft: DeclaracionImportacion): DeclaracionImportacion => {
+    const noDeclaracion =
+      draft.noDeclaracion || generateImportDeclarationNumber(draft.adminCodigo, importaciones);
+    const presented: DeclaracionImportacion = {
+      ...draft,
+      noDeclaracion,
+      estado: 'Registrado/Aceptado',
+      selectividad: 'Amarillo (Revisión)',
+      liquidacionPagada: false,
+    };
+    setImportaciones((prev) => {
+      const exists = prev.some((i) => i.id === presented.id);
+      return exists
+        ? prev.map((i) => (i.id === presented.id ? presented : i))
+        : [presented, ...prev];
+    });
+    pushNotification(
+      'Declaración de Importación Presentada',
+      `Se registró ${noDeclaracion} con liquidación total de RD$ ${presented.totalLiquidacionRd.toLocaleString('en-US', { minimumFractionDigits: 2 })}.`,
+      noDeclaracion,
+      'warning'
+    );
+    return presented;
+  };
+
+  const handlePayImportLiquidation = (id: string, metodo: string) => {
+    const ref = `LIQ-${Date.now().toString().slice(-6)}`;
+    setImportaciones((prev) =>
+      prev.map((i) =>
+        i.id === id ? { ...i, liquidacionPagada: true, metodoPago: metodo, referenciaPago: ref } : i
+      )
+    );
+    const found = importaciones.find((i) => i.id === id);
+    if (found) {
+      pushNotification(
+        'Liquidación de Importación Pagada',
+        `Pago procesado vía ${metodo} (Ref: ${ref}) para ${found.noDeclaracion}.`,
+        found.noDeclaracion,
+        'success'
+      );
+    }
+  };
+
+  const handleSimulateImportOfficerAction = (id: string, status: DuaStatus) => {
+    setImportaciones((prev) =>
+      prev.map((i) => {
+        if (i.id !== id) return i;
+        const nextSel =
+          status === 'Inspeccionando'
+            ? 'Inspección física'
+            : status === 'Despacho Aprobado'
+            ? 'Verde (Documental)'
+            : i.selectividad;
+        return { ...i, estado: status, selectividad: nextSel };
+      })
+    );
+    const target = importaciones.find((i) => i.id === id);
+    if (target) {
+      pushNotification(
+        `Importación: ${status}`,
+        `La declaración ${target.noDeclaracion} cambió a estado ${status}.`,
+        target.noDeclaracion,
+        status === 'Despacho Aprobado' ? 'success' : status === 'Rechazado' ? 'error' : 'info'
+      );
+    }
+  };
+
   const handleResetDemo = () => {
     localStorage.removeItem(STORAGE_KEY);
     setDuas(INITIAL_DUAS);
+    setImportaciones(INITIAL_IMPORTACIONES);
     setCargaEntrada(INITIAL_CARGA_ENTRADA);
     setCorrecciones(INITIAL_CORRECCIONES);
     setNotifications(INITIAL_NOTIFICATIONS);
     setEditingDua(null);
     setSelectedDuaId(null);
-    setActiveModule('dua-register');
+    setActiveModule(sessionUser?.perfil === 'IMPORTADOR' ? 'import-register' : 'dua-register');
   };
 
   const cornerSignature = (
@@ -374,6 +501,8 @@ export default function App() {
   const breadcrumbMap: Record<ActiveModule, string> = {
     'dua-register': 'e-Aduanas > Exportación > Declaración de Exportación > Nuevo [wcEC010101]',
     'dua-search': 'e-Aduanas > Exportación > Buscar Declaración [wcEC010102]',
+    'import-register': 'e-Aduanas > Importación > Declaración de Importación [wcIC010101]',
+    'import-search': 'e-Aduanas > Importación > Buscar Información Declaración de Importación [wcIC010102]',
     'cargo-entry': 'e-Aduanas > Exportación > Consulta de Entrada de la Carga',
     'correction-register': 'e-Aduanas > Exportación > Solicitud de Corrección > Nuevo [wcIC011401]',
     'correction-search': 'e-Aduanas > Exportación > Solicitud de Corrección > Buscar [wcIC011402]',
@@ -398,10 +527,12 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => navigateTo('dua-register')}
+            onClick={() =>
+              navigateTo(sessionUser.perfil === 'IMPORTADOR' ? 'import-register' : 'dua-register')
+            }
             className="text-base sm:text-lg font-bold tracking-tight text-[#0B3B60] whitespace-nowrap shrink-0"
           >
-            SIGA DUA · Exportación RD
+            SIGA DUA · DGA RD
           </button>
         </div>
 
@@ -409,28 +540,28 @@ export default function App() {
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
           <button
             type="button"
+            onClick={() => navigateTo('import-register')}
+            className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+              activeModule === 'import-register' || activeModule === 'import-search'
+                ? 'border-[#0B3B60] text-[#0B3B60] font-semibold'
+                : 'border-transparent hover:text-slate-900'
+            }`}
+          >
+            Importación
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setEditingDua(null);
               navigateTo('dua-register');
             }}
             className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-              activeModule === 'dua-register'
+              activeModule === 'dua-register' || activeModule === 'dua-search'
                 ? 'border-[#0B3B60] text-[#0B3B60] font-semibold'
                 : 'border-transparent hover:text-slate-900'
             }`}
           >
-            Declaración DUA
-          </button>
-          <button
-            type="button"
-            onClick={() => navigateTo('dua-search')}
-            className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-              activeModule === 'dua-search'
-                ? 'border-[#0B3B60] text-[#0B3B60] font-semibold'
-                : 'border-transparent hover:text-slate-900'
-            }`}
-          >
-            Buscar DUA
+            Exportación
           </button>
           <button
             type="button"
@@ -515,8 +646,50 @@ export default function App() {
           </div>
 
           <div className="p-2.5 space-y-1 text-xs flex-1 overflow-y-auto">
-            {/* Exportación Group */}
+            {/* Importación Group */}
             <div>
+              <button
+                type="button"
+                onClick={() => setImportExpanded(!importExpanded)}
+                className="w-full px-2.5 py-2 font-bold text-slate-800 hover:bg-slate-100 rounded flex items-center justify-between"
+              >
+                <span>Importación</span>
+                {importExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+              </button>
+
+              {importExpanded && (
+                <div className="pl-2 mt-1 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('import-register')}
+                    className={`w-full px-2.5 py-2 rounded text-left flex items-center gap-2 transition-colors ${
+                      activeModule === 'import-register'
+                        ? 'bg-sky-50 text-[#0B3B60] font-semibold'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Declaración Importación</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('import-search')}
+                    className={`w-full px-2.5 py-2 rounded text-left flex items-center gap-2 transition-colors ${
+                      activeModule === 'import-search'
+                        ? 'bg-sky-50 text-[#0B3B60] font-semibold'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Search className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Buscar Importaciones</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Exportación Group */}
+            <div className="pt-1 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setExportExpanded(!exportExpanded)}
@@ -718,16 +891,35 @@ export default function App() {
             />
           )}
 
+          {(activeModule === 'import-register' || activeModule === 'import-search') && (
+            <ImportacionView
+              key={`imp-${sessionUser.perfil}-${sessionUser.rncEmpresa}`}
+              mode={activeModule === 'import-register' ? 'register' : 'search'}
+              sessionUser={sessionUser}
+              importaciones={importaciones}
+              onSwitchMode={(m) => navigateTo(m === 'register' ? 'import-register' : 'import-search')}
+              onSaveTemporal={handleSaveImportTemporal}
+              onPresentImport={handlePresentImport}
+              onDeleteTemporal={(id) =>
+                setImportaciones((prev) => prev.filter((i) => i.id !== id))
+              }
+              onPayLiquidation={handlePayImportLiquidation}
+              onSimulateOfficerAction={handleSimulateImportOfficerAction}
+            />
+          )}
+
           {activeModule === 'my-page' && (
             <MyPageView
               sessionUser={sessionUser}
               duas={duas}
+              importaciones={importaciones}
               correcciones={correcciones}
               notifications={notifications}
               onOpenDuaDetail={(duaId) => {
                 setSelectedDuaId(duaId);
                 navigateTo('dua-search');
               }}
+              onOpenImportDetail={() => navigateTo('import-search')}
               onMarkAllRead={() =>
                 setNotifications((prev) => prev.map((n) => ({ ...n, leida: true })))
               }

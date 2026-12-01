@@ -813,21 +813,24 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
               <input
                 type="text"
                 value={dua.adminCodigo}
-                readOnly
-                className="w-20 px-2 py-1.5 font-mono bg-slate-50 border border-slate-300 rounded text-slate-900"
+                onChange={(e) => updateField('adminCodigo', e.target.value)}
+                disabled={isLockedSubmitted}
+                placeholder="Cód."
+                className="w-20 px-2 py-1.5 font-mono bg-white border border-slate-300 rounded text-slate-900"
               />
               <input
                 type="text"
                 value={dua.adminNombre}
-                readOnly
-                placeholder="Buscar administración..."
-                className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-slate-800 truncate"
+                onChange={(e) => updateField('adminNombre', e.target.value)}
+                disabled={isLockedSubmitted}
+                placeholder="Escriba o busque administración..."
+                className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded text-slate-800 truncate"
               />
               <button
                 type="button"
                 onClick={() => setLookupKind('admin')}
                 disabled={isLockedSubmitted}
-                title="Buscar Administración Aduanera"
+                title="Buscar o Agregar Administración Aduanera"
                 className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40"
               >
                 <Search className="w-3.5 h-3.5" />
@@ -890,9 +893,9 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
               <span className="text-red-600 font-bold mr-1">*</span>Depósito de Origen
             </label>
             <div className="col-span-8 flex items-center gap-1.5">
-              <input type="text" value={dua.depositoOrigenCodigo} readOnly className="w-20 px-2 py-1.5 font-mono bg-slate-50 border border-slate-300 rounded" />
-              <input type="text" value={dua.depositoOrigenNombre} readOnly className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded truncate" />
-              <button type="button" onClick={() => setLookupKind('deposito')} disabled={isLockedSubmitted} className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
+              <input type="text" value={dua.depositoOrigenCodigo} onChange={(e) => updateField('depositoOrigenCodigo', e.target.value.toUpperCase())} disabled={isLockedSubmitted} placeholder="Cód." className="w-20 px-2 py-1.5 font-mono bg-white border border-slate-300 rounded" />
+              <input type="text" value={dua.depositoOrigenNombre} onChange={(e) => updateField('depositoOrigenNombre', e.target.value)} disabled={isLockedSubmitted} placeholder="Nombre depósito..." className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded truncate" />
+              <button type="button" onClick={() => setLookupKind('deposito')} disabled={isLockedSubmitted} title="Buscar o Agregar Depósito" className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
                 <Search className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -904,9 +907,9 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
               <span className="text-red-600 font-bold mr-1">*</span>Puerto de Salida
             </label>
             <div className="col-span-8 flex items-center gap-1.5">
-              <input type="text" value={dua.puertoSalidaCodigo} readOnly className="w-20 px-2 py-1.5 font-mono bg-slate-50 border border-slate-300 rounded" />
-              <input type="text" value={dua.puertoSalidaNombre} readOnly className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded truncate" />
-              <button type="button" onClick={() => setLookupKind('puerto')} disabled={isLockedSubmitted} className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
+              <input type="text" value={dua.puertoSalidaCodigo} onChange={(e) => updateField('puertoSalidaCodigo', e.target.value.toUpperCase())} disabled={isLockedSubmitted} placeholder="Cód." className="w-20 px-2 py-1.5 font-mono bg-white border border-slate-300 rounded" />
+              <input type="text" value={dua.puertoSalidaNombre} onChange={(e) => updateField('puertoSalidaNombre', e.target.value)} disabled={isLockedSubmitted} placeholder="Nombre puerto..." className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded truncate" />
+              <button type="button" onClick={() => setLookupKind('puerto')} disabled={isLockedSubmitted} title="Buscar o Agregar Puerto" className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
                 <Search className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -918,9 +921,9 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
               <span className="text-red-600 font-bold mr-1">*</span>País de Destino
             </label>
             <div className="col-span-8 flex items-center gap-1.5">
-              <input type="text" value={dua.paisDestinoCodigo} readOnly className="w-20 px-2 py-1.5 font-mono bg-slate-50 border border-slate-300 rounded" />
-              <input type="text" value={dua.paisDestinoNombre} readOnly className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded truncate" />
-              <button type="button" onClick={() => setLookupKind('pais-destino')} disabled={isLockedSubmitted} className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
+              <input type="text" value={dua.paisDestinoCodigo} onChange={(e) => updateField('paisDestinoCodigo', e.target.value)} disabled={isLockedSubmitted} placeholder="Cód." className="w-20 px-2 py-1.5 font-mono bg-white border border-slate-300 rounded" />
+              <input type="text" value={dua.paisDestinoNombre} onChange={(e) => updateField('paisDestinoNombre', e.target.value)} disabled={isLockedSubmitted} placeholder="Escriba o busque país..." className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded truncate" />
+              <button type="button" onClick={() => setLookupKind('pais-destino')} disabled={isLockedSubmitted} title="Buscar o Agregar País" className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
                 <Search className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -932,9 +935,9 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
               <span className="text-red-600 font-bold mr-1">*</span>Empresa Transportista
             </label>
             <div className="col-span-8 flex items-center gap-1.5">
-              <input type="text" value={dua.empresaTransportistaCodigo} readOnly placeholder="Cód." className="w-20 px-2 py-1.5 font-mono bg-slate-50 border border-slate-300 rounded" />
-              <input type="text" value={dua.empresaTransportistaNombre} readOnly placeholder="Seleccione naviera o aerolínea..." className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded truncate" />
-              <button type="button" onClick={() => setLookupKind('transportista')} disabled={isLockedSubmitted} className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
+              <input type="text" value={dua.empresaTransportistaCodigo} onChange={(e) => updateField('empresaTransportistaCodigo', e.target.value.toUpperCase())} disabled={isLockedSubmitted} placeholder="Cód." className="w-20 px-2 py-1.5 font-mono bg-white border border-slate-300 rounded" />
+              <input type="text" value={dua.empresaTransportistaNombre} onChange={(e) => updateField('empresaTransportistaNombre', e.target.value)} disabled={isLockedSubmitted} placeholder="Escriba o busque naviera/aerolínea..." className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded truncate" />
+              <button type="button" onClick={() => setLookupKind('transportista')} disabled={isLockedSubmitted} title="Buscar o Agregar Transportista" className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
                 <Search className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -959,9 +962,9 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
           <div className="grid grid-cols-12 items-center gap-2">
             <label className="col-span-4 text-slate-700 font-medium">Nacionalidad Transportista</label>
             <div className="col-span-8 flex items-center gap-1.5">
-              <input type="text" value={dua.nacionalidadTransportistaCodigo} readOnly className="w-20 px-2 py-1.5 font-mono bg-slate-50 border border-slate-300 rounded" />
-              <input type="text" value={dua.nacionalidadTransportistaNombre} readOnly className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded truncate" />
-              <button type="button" onClick={() => setLookupKind('pais-transportista')} disabled={isLockedSubmitted} className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
+              <input type="text" value={dua.nacionalidadTransportistaCodigo} onChange={(e) => updateField('nacionalidadTransportistaCodigo', e.target.value)} disabled={isLockedSubmitted} placeholder="Cód." className="w-20 px-2 py-1.5 font-mono bg-white border border-slate-300 rounded" />
+              <input type="text" value={dua.nacionalidadTransportistaNombre} onChange={(e) => updateField('nacionalidadTransportistaNombre', e.target.value)} disabled={isLockedSubmitted} placeholder="País transportista..." className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded truncate" />
+              <button type="button" onClick={() => setLookupKind('pais-transportista')} disabled={isLockedSubmitted} title="Buscar o Agregar País" className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
                 <Search className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1098,7 +1101,7 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
               <div className="grid grid-cols-12 items-center gap-2">
                 <label className="col-span-4 text-slate-700 font-medium">Nacionalidad / Tax ID</label>
                 <div className="col-span-8 flex items-center gap-1.5">
-                  <input type="text" value={dua.compradorNacionalidadNombre} readOnly placeholder="País" className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded" />
+                  <input type="text" value={dua.compradorNacionalidadNombre} onChange={(e) => updateField('compradorNacionalidadNombre', e.target.value)} disabled={isLockedSubmitted} placeholder="País" className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded" />
                   <input type="text" value={dua.compradorDocNumero} onChange={(e) => updateField('compradorDocNumero', e.target.value)} disabled={isLockedSubmitted} placeholder="TID / Pasaporte" className="w-32 px-2.5 py-1.5 font-mono border border-slate-300 rounded bg-white" />
                 </div>
               </div>
@@ -1115,9 +1118,9 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
                   <span className="text-red-600 font-bold mr-1">*</span>Régimen
                 </label>
                 <div className="col-span-8 flex items-center gap-1.5">
-                  <input type="text" value={dua.regimenCodigo} readOnly className="w-14 px-2 py-1.5 font-mono bg-slate-50 border border-slate-300 rounded text-center" />
-                  <input type="text" value={dua.regimenNombre} readOnly className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded truncate" />
-                  <button type="button" onClick={() => setLookupKind('regimen')} disabled={isLockedSubmitted} className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
+                  <input type="text" value={dua.regimenCodigo} onChange={(e) => updateField('regimenCodigo', e.target.value)} disabled={isLockedSubmitted} className="w-14 px-2 py-1.5 font-mono bg-white border border-slate-300 rounded text-center" />
+                  <input type="text" value={dua.regimenNombre} onChange={(e) => updateField('regimenNombre', e.target.value)} disabled={isLockedSubmitted} placeholder="Nombre régimen..." className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded truncate" />
+                  <button type="button" onClick={() => setLookupKind('regimen')} disabled={isLockedSubmitted} title="Buscar o Agregar Régimen" className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
                     <Search className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1125,9 +1128,9 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
               <div className="grid grid-cols-12 items-center gap-2">
                 <label className="col-span-4 text-slate-700 font-medium">Acuerdo</label>
                 <div className="col-span-8 flex items-center gap-1.5">
-                  <input type="text" value={dua.acuerdoCodigo} readOnly className="w-14 px-2 py-1.5 font-mono bg-slate-50 border border-slate-300 rounded text-center" />
-                  <input type="text" value={dua.acuerdoNombre} readOnly className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded truncate" />
-                  <button type="button" onClick={() => setLookupKind('acuerdo')} disabled={isLockedSubmitted} className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
+                  <input type="text" value={dua.acuerdoCodigo} onChange={(e) => updateField('acuerdoCodigo', e.target.value)} disabled={isLockedSubmitted} className="w-14 px-2 py-1.5 font-mono bg-white border border-slate-300 rounded text-center" />
+                  <input type="text" value={dua.acuerdoNombre} onChange={(e) => updateField('acuerdoNombre', e.target.value)} disabled={isLockedSubmitted} placeholder="Nombre acuerdo..." className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded truncate" />
+                  <button type="button" onClick={() => setLookupKind('acuerdo')} disabled={isLockedSubmitted} title="Buscar o Agregar Acuerdo" className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60] disabled:opacity-40">
                     <Search className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1236,8 +1239,8 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
               <div className="flex flex-col gap-1">
                 <label className="font-medium text-slate-700"><span className="text-red-600 font-bold mr-1">*</span>País de Origen</label>
                 <div className="flex items-center gap-1">
-                  <input type="text" value={detDraft.paisOrigenNombre} readOnly className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded bg-white" />
-                  <button type="button" onClick={() => setLookupKind('pais-origen')} className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60]">
+                  <input type="text" value={detDraft.paisOrigenNombre} onChange={(e) => setDetDraft((p) => ({ ...p, paisOrigenNombre: e.target.value }))} placeholder="Escriba o busque país..." className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded bg-white" />
+                  <button type="button" onClick={() => setLookupKind('pais-origen')} title="Buscar o Agregar País" className="p-1.5 border border-slate-300 rounded bg-white hover:bg-slate-50 text-[#0B3B60]">
                     <Search className="w-3.5 h-3.5" />
                   </button>
                 </div>

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Bell, Calendar, FileCheck2, Eye, CheckCheck } from 'lucide-react';
 import {
   DeclaracionDUA,
+  DeclaracionImportacion,
   NotificationItem,
   SessionUser,
   SolicitudCorreccion,
@@ -10,22 +11,28 @@ import {
 interface MyPageViewProps {
   sessionUser: SessionUser;
   duas: DeclaracionDUA[];
+  importaciones: DeclaracionImportacion[];
   correcciones: SolicitudCorreccion[];
   notifications: NotificationItem[];
   onOpenDuaDetail: (duaId: string) => void;
+  onOpenImportDetail: (impId: string) => void;
   onMarkAllRead: () => void;
 }
 
 export const MyPageView: React.FC<MyPageViewProps> = ({
   sessionUser,
   duas,
+  importaciones,
   correcciones,
   notifications,
   onOpenDuaDetail,
+  onOpenImportDetail,
   onMarkAllRead,
 }) => {
   const [tab, setTab] = useState<'listado' | 'notificaciones' | 'calendario' | 'perfil'>('listado');
-  const [actividadFilter, setActividadFilter] = useState<'TODAS' | 'Despacho de Exportación' | 'Solicitud de Corrección'>('TODAS');
+  const [actividadFilter, setActividadFilter] = useState<
+    'TODAS' | 'Despacho de Exportación' | 'Despacho de Importación' | 'Solicitud de Corrección'
+  >('TODAS');
   const [noDocFilter, setNoDocFilter] = useState('');
   const [estadoFilter, setEstadoFilter] = useState('ALL');
 
@@ -40,6 +47,16 @@ export const MyPageView: React.FC<MyPageViewProps> = ({
       fechaRegistro: d.fechaDeclaracion,
       detalle: `${d.exportadorNombre} · ${d.adminNombre}`,
     }));
+    const impRows = importaciones.map((imp) => ({
+      id: imp.id,
+      kind: 'IMP' as const,
+      actividad: 'Despacho de Importación',
+      clase: 'Declaración de Importación',
+      noDocumento: imp.noDeclaracion,
+      estado: imp.estado,
+      fechaRegistro: imp.fechaDeclaracion,
+      detalle: `${imp.importadorNombre} · ${imp.adminNombre}`,
+    }));
     const corrRows = correcciones.map((c) => ({
       id: c.id,
       kind: 'CORR' as const,
@@ -50,17 +67,38 @@ export const MyPageView: React.FC<MyPageViewProps> = ({
       fechaRegistro: c.fechaCorreccion,
       detalle: `Ref: ${c.noFormularioReferencia}`,
     }));
-    return [...duaRows, ...corrRows].filter((row) => {
+    return [...impRows, ...duaRows, ...corrRows].filter((row) => {
       if (actividadFilter !== 'TODAS' && row.actividad !== actividadFilter) return false;
       if (noDocFilter && !row.noDocumento.toLowerCase().includes(noDocFilter.toLowerCase())) return false;
       if (estadoFilter !== 'ALL' && row.estado !== estadoFilter) return false;
       return true;
     });
-  }, [duas, correcciones, actividadFilter, noDocFilter, estadoFilter]);
+  }, [duas, importaciones, correcciones, actividadFilter, noDocFilter, estadoFilter]);
 
   const inspectionCalendar = useMemo(
-    () => duas.filter((d) => d.estado === 'Inspeccionando' || d.selectividad === 'Inspección física'),
-    [duas]
+    () => [
+      ...duas
+        .filter((d) => d.estado === 'Inspeccionando' || d.selectividad === 'Inspección física')
+        .map((d) => ({
+          id: d.id,
+          kind: 'DUA' as const,
+          noDeclaracion: d.noDeclaracion,
+          adminNombre: d.adminNombre,
+          empresa: d.exportadorNombre,
+          fechaInspeccion: d.fechaInspeccion,
+        })),
+      ...importaciones
+        .filter((i) => i.estado === 'Inspeccionando' || i.selectividad === 'Inspección física')
+        .map((i) => ({
+          id: i.id,
+          kind: 'IMP' as const,
+          noDeclaracion: i.noDeclaracion,
+          adminNombre: i.adminNombre,
+          empresa: i.importadorNombre,
+          fechaInspeccion: '',
+        })),
+    ],
+    [duas, importaciones]
   );
 
   const unreadCount = notifications.filter((n) => !n.leida).length;
@@ -127,6 +165,7 @@ export const MyPageView: React.FC<MyPageViewProps> = ({
               >
                 <option value="TODAS">=== Todas ===</option>
                 <option value="Despacho de Exportación">Despacho de Exportación</option>
+                <option value="Despacho de Importación">Despacho de Importación</option>
                 <option value="Solicitud de Corrección">Solicitud de Corrección</option>
               </select>
             </div>
@@ -190,6 +229,15 @@ export const MyPageView: React.FC<MyPageViewProps> = ({
                           <Eye className="w-3.5 h-3.5" />
                           Ver Expediente
                         </button>
+                      ) : row.kind === 'IMP' ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenImportDetail(row.id)}
+                          className="inline-flex items-center gap-1 text-[#0B3B60] hover:underline font-medium"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Ver Importación
+                        </button>
                       ) : (
                         <span className="text-slate-500">{row.detalle}</span>
                       )}
@@ -252,14 +300,14 @@ export const MyPageView: React.FC<MyPageViewProps> = ({
                   <div>
                     <div className="font-mono font-semibold text-[#0B3B60]">{d.noDeclaracion}</div>
                     <div className="text-slate-700 mt-0.5">
-                      {d.adminNombre} · {d.exportadorNombre}
+                      {d.adminNombre} · {d.empresa}
                     </div>
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="font-mono text-slate-700">{d.fechaInspeccion || 'Por asignar horario'}</span>
                     <button
                       type="button"
-                      onClick={() => onOpenDuaDetail(d.id)}
+                      onClick={() => (d.kind === 'IMP' ? onOpenImportDetail(d.id) : onOpenDuaDetail(d.id))}
                       className="px-3 py-1.5 bg-[#0B3B60] text-white rounded font-medium"
                     >
                       Abrir Expediente
