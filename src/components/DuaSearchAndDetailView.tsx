@@ -13,12 +13,15 @@ import {
   FileSpreadsheet,
   ArrowLeft,
 } from 'lucide-react';
-import { DeclaracionDUA, DuaStatus } from '../types/siga';
+import { CustomDatabaseStore, DeclaracionDUA, DuaStatus, SessionUser } from '../types/siga';
 import { formatMoney, generateDuaXml } from '../utils/duaXml';
 
 interface DuaSearchAndDetailViewProps {
   duas: DeclaracionDUA[];
   selectedDuaId: string | null;
+  sessionUser?: SessionUser;
+  customDb?: CustomDatabaseStore;
+  onExportFullDua?: (dua: DeclaracionDUA) => void;
   onSelectDua: (id: string | null) => void;
   onCreateNew: () => void;
   onEditTemporal: (dua: DeclaracionDUA) => void;
@@ -33,6 +36,9 @@ interface DuaSearchAndDetailViewProps {
 export const DuaSearchAndDetailView: React.FC<DuaSearchAndDetailViewProps> = ({
   duas,
   selectedDuaId,
+  sessionUser,
+  customDb,
+  onExportFullDua,
   onSelectDua,
   onCreateNew,
   onEditTemporal,
@@ -66,7 +72,11 @@ export const DuaSearchAndDetailView: React.FC<DuaSearchAndDetailViewProps> = ({
   );
 
   const handleDownloadXml = (dua: DeclaracionDUA) => {
-    const xml = generateDuaXml(dua);
+    if (onExportFullDua) {
+      onExportFullDua(dua);
+      return;
+    }
+    const xml = generateDuaXml(dua, { sessionUser, customDb });
     const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -400,7 +410,10 @@ export const DuaSearchAndDetailView: React.FC<DuaSearchAndDetailViewProps> = ({
                     className="hover:bg-sky-50/70 cursor-pointer transition-colors"
                   >
                     <td className="px-3 py-2.5 font-mono tabular-nums">{idx + 1}</td>
-                    <td className="px-3 py-2.5 font-mono font-semibold text-[#0B3B60] tabular-nums whitespace-nowrap">{d.noDeclaracion}</td>
+                    <td className="px-3 py-2.5 font-mono font-semibold text-[#0B3B60] tabular-nums whitespace-nowrap">
+                      <div>{d.noDeclaracion || '(Borrador sin No.)'}</div>
+                      {d.docEmbarque ? <div className="text-[10px] font-normal text-slate-500">B/L: {d.docEmbarque}</div> : null}
+                    </td>
                     <td className="px-3 py-2.5 font-mono tabular-nums">{d.fechaDeclaracion}</td>
                     <td className="px-3 py-2.5 text-slate-800">{d.adminNombre}</td>
                     <td className="px-3 py-2.5 text-slate-700">{d.regimenNombre}</td>

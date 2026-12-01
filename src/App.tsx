@@ -16,6 +16,7 @@ import {
   FileSpreadsheet,
   BookOpen,
   RotateCcw,
+  Database,
   Menu,
   X,
 } from 'lucide-react';
@@ -24,12 +25,14 @@ import {
   CargaEntradaRegistro,
   CargoEntryStatus,
   CorrectionStatus,
+  CustomDatabaseStore,
   DeclaracionDUA,
   DeclaracionImportacion,
   DuaStatus,
   NotificationItem,
   SessionUser,
   SolicitudCorreccion,
+  StudentReviewInfo,
 } from './types/siga';
 import {
   INITIAL_CARGA_ENTRADA,
@@ -39,21 +42,33 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './data/catalogs';
 import {
+  extractCustomEntitiesFromDua,
+  extractCustomEntitiesFromImportacion,
   generateCargoEntryNumber,
   generateCorrectionNumber,
   generateDeclarationNumber,
+  generateFullWorkspaceXml,
   generateImportDeclarationNumber,
   getTodayDdMmYyyy,
+  parseAnySigaXml,
+  ParsedSigaPackage,
 } from './utils/duaXml';
+import {
+  countCustomDatabaseItems,
+  loadCustomDatabase,
+  mergeCustomDatabases,
+  saveCustomDatabase,
+} from './utils/customDatabase';
 import { ViafirmaLogin } from './components/ViafirmaLogin';
-import { DuaFormView } from './components/DuaFormView';
+import { createEmptyDua, DuaFormView } from './components/DuaFormView';
 import { DuaSearchAndDetailView } from './components/DuaSearchAndDetailView';
-import { ImportacionView } from './components/ImportacionView';
+import { createEmptyImportacion, ImportacionView } from './components/ImportacionView';
 import { CargoEntryView } from './components/CargoEntryView';
 import { CorrectionRequestView } from './components/CorrectionRequestView';
 import { MyPageView } from './components/MyPageView';
 import { DgiiBridgeView } from './components/DgiiBridgeView';
 import { ManualGuideView } from './components/ManualGuideView';
+import { DatabaseView } from './components/DatabaseView';
 import { PaymentModal, PrintableDuaModal } from './components/PrintableDuaModal';
 
 const STORAGE_KEY = 'siga_dua_dgii_sim_v1';
@@ -65,6 +80,8 @@ interface StoredState {
   cargaEntrada: CargaEntradaRegistro[];
   correcciones: SolicitudCorreccion[];
   notifications: NotificationItem[];
+  activeExportDraft?: DeclaracionDUA | null;
+  activeImportDraft?: DeclaracionImportacion | null;
 }
 
 function loadInitialState(): StoredState {
@@ -88,6 +105,8 @@ function loadInitialState(): StoredState {
           notifications: Array.isArray(parsed.notifications)
             ? parsed.notifications
             : INITIAL_NOTIFICATIONS,
+          activeExportDraft: parsed.activeExportDraft ?? null,
+          activeImportDraft: parsed.activeImportDraft ?? null,
         };
       }
     }
@@ -101,7 +120,38 @@ function loadInitialState(): StoredState {
     cargaEntrada: INITIAL_CARGA_ENTRADA,
     correcciones: INITIAL_CORRECCIONES,
     notifications: INITIAL_NOTIFICATIONS,
+    activeExportDraft: null,
+    activeImportDraft: null,
   };
+}
+
+function hasDuaDraftChanges(draft: DeclaracionDUA | null, user: SessionUser | null): boolean {
+  if (!draft || !user) return false;
+  const blank = createEmptyDua(user);
+  return JSON.stringify({ ...draft, id: '' }) !== JSON.stringify({ ...blank, id: '' });
+}
+
+function hasImportDraftChanges(draft: DeclaracionImportacion | null, user: SessionUser | null): boolean {
+  if (!draft || !user) return false;
+  const blank = createEmptyImportacion(user);
+  return JSON.stringify({ ...draft, id: '' }) !== JSON.stringify({ ...blank, id: '' });
+}
+
+function upsertDuaFirst(list: DeclaracionDUA[], item: DeclaracionDUA): DeclaracionDUA[] {
+  const rest = list.filter(
+    (d) => d.id !== item.id && !(item.noDeclaracion && d.noDeclaracion === item.noDeclaracion)
+  );
+  return [item, ...rest];
+}
+
+function upsertImportFirst(
+  list: DeclaracionImportacion[],
+  item: DeclaracionImportacion
+): DeclaracionImportacion[] {
+  const rest = list.filter(
+    (i) => i.id !== item.id && !(item.noDeclaracion && i.noDeclaracion === item.noDeclaracion)
+  );
+  return [item, ...rest];
 }
 
 export default function App() {
@@ -114,11 +164,21 @@ export default function App() {
   const [cargaEntrada, setCargaEntrada] = useState<CargaEntradaRegistro[]>(initial.cargaEntrada);
   const [correcciones, setCorrecciones] = useState<SolicitudCorreccion[]>(initial.correcciones);
   const [notifications, setNotifications] = useState<NotificationItem[]>(initial.notifications);
+  const [customDb, setCustomDb] = useState<CustomDatabaseStore>(() => loadCustomDatabase());
+  const [studentReview, setStudentReview] = useState<StudentReviewInfo | null>(null);
 
   const [activeModule, setActiveModule] = useState<ActiveModule>(() =>
     initial.sessionUser?.perfil === 'IMPORTADOR' ? 'import-register' : 'dua-register'
   );
   const [editingDua, setEditingDua] = useState<DeclaracionDUA | null>(null);
+  const [activeExportDraft, setActiveExportDraft] = useState<DeclaracionDUA | null>(
+    initial.activeExportDraft ?? null
+  );
+  const [activeImportDraft, setActiveImportDraft] = useState<DeclaracionImportacion | null>(
+    initial.activeImportDraft ?? null
+  );
+  const [exportFormVersion, setExportFormVersion] = useState(0);
+  const [importFormVersion, setImportFormVersion] = useState(0);
   const [selectedDuaId, setSelectedDuaId] = useState<string | null>(null);
   const [preselectedCorrDuaNo, setPreselectedCorrDuaNo] = useState<string | null>(null);
 
@@ -142,12 +202,18 @@ export default function App() {
         cargaEntrada,
         correcciones,
         notifications,
+        activeExportDraft,
+        activeImportDraft,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // ignore storage quota errors
     }
-  }, [sessionUser, duas, importaciones, cargaEntrada, correcciones, notifications]);
+  }, [sessionUser, duas, importaciones, cargaEntrada, correcciones, notifications, activeExportDraft, activeImportDraft]);
+
+  useEffect(() => {
+    saveCustomDatabase(customDb);
+  }, [customDb]);
 
   const pushNotification = (
     titulo: string,
@@ -175,6 +241,10 @@ export default function App() {
     setSessionUser(user);
     setShowViafirmaLogin(false);
     setEditingDua(null);
+    setActiveExportDraft(null);
+    setActiveImportDraft(null);
+    setExportFormVersion((v) => v + 1);
+    setImportFormVersion((v) => v + 1);
     if (user.perfil === 'IMPORTADOR') {
       setImportExpanded(true);
       setExportExpanded(false);
@@ -455,6 +525,180 @@ export default function App() {
     }
   };
 
+  const handleApplyParsedPackage = (pkg: ParsedSigaPackage, fileName?: string) => {
+    const dbAddedCount = countCustomDatabaseItems(pkg.customDb);
+    if (dbAddedCount > 0) {
+      setCustomDb((prev) => mergeCustomDatabases(prev, pkg.customDb));
+    }
+
+    if (pkg.duas.length > 0) {
+      setDuas((prev) => {
+        const incomingKeys = new Set(pkg.duas.map((d) => d.noDeclaracion || d.id));
+        const kept = prev.filter((d) => !incomingKeys.has(d.noDeclaracion || d.id));
+        return [...pkg.duas, ...kept];
+      });
+      setEditingDua(pkg.duas[0]);
+      setActiveExportDraft(pkg.duas[0]);
+      setExportFormVersion((v) => v + 1);
+    }
+
+    if (pkg.importaciones.length > 0) {
+      setImportaciones((prev) => {
+        const incomingKeys = new Set(pkg.importaciones.map((i) => i.noDeclaracion || i.id));
+        const kept = prev.filter((i) => !incomingKeys.has(i.noDeclaracion || i.id));
+        return [...pkg.importaciones, ...kept];
+      });
+      setActiveImportDraft(pkg.importaciones[0]);
+      setImportFormVersion((v) => v + 1);
+    }
+
+    if (pkg.correcciones.length > 0) {
+      setCorrecciones((prev) => {
+        const incomingKeys = new Set(pkg.correcciones.map((c) => c.noSolicitudCorreccion || c.id));
+        const kept = prev.filter((c) => !incomingKeys.has(c.noSolicitudCorreccion || c.id));
+        return [...pkg.correcciones, ...kept];
+      });
+    }
+
+    if (pkg.cargaEntrada.length > 0) {
+      setCargaEntrada((prev) => {
+        const incomingKeys = new Set(pkg.cargaEntrada.map((cg) => cg.noSolicitud || cg.id));
+        const kept = prev.filter((cg) => !incomingKeys.has(cg.noSolicitud || cg.id));
+        return [...pkg.cargaEntrada, ...kept];
+      });
+    }
+
+    if (pkg.studentInfo) {
+      setStudentReview({
+        ...pkg.studentInfo,
+        archivoOrigen: fileName || pkg.studentInfo.archivoOrigen,
+      });
+      pushNotification(
+        'Expediente XML Importado (Modo Revisión)',
+        `Se cargaron los datos de ${pkg.studentInfo.nombreAlumno} (${dbAddedCount} registro(s) en Base de Datos, ${pkg.duas.length} DUA Exp., ${pkg.importaciones.length} Imp.).`,
+        fileName || pkg.studentInfo.rncAlumno,
+        'success'
+      );
+    }
+  };
+
+  const commitAndDownloadFullXml = (opts?: {
+    prioritizeDua?: DeclaracionDUA;
+    prioritizeImport?: DeclaracionImportacion;
+    fileName?: string;
+  }) => {
+    if (!sessionUser) return;
+
+    let nextDuas = duas;
+    const hasUnsavedExport = hasDuaDraftChanges(activeExportDraft, sessionUser) && activeExportDraft;
+    if (hasUnsavedExport && activeExportDraft!.id !== opts?.prioritizeDua?.id) {
+      nextDuas = upsertDuaFirst(nextDuas, activeExportDraft!);
+      setActiveExportDraft(activeExportDraft!);
+    }
+    if (opts?.prioritizeDua) {
+      nextDuas = upsertDuaFirst(nextDuas, opts.prioritizeDua);
+      setActiveExportDraft(opts.prioritizeDua);
+    }
+    if (nextDuas !== duas) {
+      setDuas(nextDuas);
+    }
+
+    let nextImports = importaciones;
+    const hasUnsavedImport = hasImportDraftChanges(activeImportDraft, sessionUser) && activeImportDraft;
+    if (hasUnsavedImport && activeImportDraft!.id !== opts?.prioritizeImport?.id) {
+      nextImports = upsertImportFirst(nextImports, activeImportDraft!);
+      setActiveImportDraft(activeImportDraft!);
+    }
+    if (opts?.prioritizeImport) {
+      nextImports = upsertImportFirst(nextImports, opts.prioritizeImport);
+      setActiveImportDraft(opts.prioritizeImport);
+    }
+    if (nextImports !== importaciones) {
+      setImportaciones(nextImports);
+    }
+
+    let nextDb = customDb;
+    const expEntitySource = opts?.prioritizeDua || (hasUnsavedExport ? activeExportDraft : null);
+    const impEntitySource = opts?.prioritizeImport || (hasUnsavedImport ? activeImportDraft : null);
+    if (expEntitySource) {
+      nextDb = extractCustomEntitiesFromDua(expEntitySource, nextDb);
+    }
+    if (hasUnsavedExport && activeExportDraft && activeExportDraft !== expEntitySource) {
+      nextDb = extractCustomEntitiesFromDua(activeExportDraft, nextDb);
+    }
+    if (impEntitySource) {
+      nextDb = extractCustomEntitiesFromImportacion(impEntitySource, nextDb);
+    }
+    if (hasUnsavedImport && activeImportDraft && activeImportDraft !== impEntitySource) {
+      nextDb = extractCustomEntitiesFromImportacion(activeImportDraft, nextDb);
+    }
+    if (countCustomDatabaseItems(nextDb) !== countCustomDatabaseItems(customDb)) {
+      setCustomDb(nextDb);
+    }
+    saveCustomDatabase(nextDb);
+
+    const xml = generateFullWorkspaceXml({
+      sessionUser,
+      customDb: nextDb,
+      duas: nextDuas,
+      importaciones: nextImports,
+      correcciones,
+      cargaEntrada,
+    });
+    const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeName = (sessionUser.nombre || 'ALUMNO')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 24);
+    const dateStamp = getTodayDdMmYyyy().replace(/\//g, '-');
+    a.href = url;
+    a.download = opts?.fileName || `SIGA_EXPEDIENTE_${safeName}_${dateStamp}.xml`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushNotification(
+      'Expediente Completo Guardado y Exportado (.XML)',
+      `El archivo incluye ${countCustomDatabaseItems(nextDb)} registro(s) de Base de Datos, ${nextDuas.length} DUA Exp. y ${nextImports.length} Imp.`,
+      a.download,
+      'success'
+    );
+  };
+
+  const handleExportFullXml = () => {
+    commitAndDownloadFullXml();
+  };
+
+  const handleExportFullFromDua = (currentDua: DeclaracionDUA): DeclaracionDUA => {
+    commitAndDownloadFullXml({
+      prioritizeDua: currentDua,
+      fileName: `${currentDua.noDeclaracion || 'DUA_SIGA_COMPLETA'}.xml`,
+    });
+    return currentDua;
+  };
+
+  const handleExportFullFromImport = (currentImp: DeclaracionImportacion): DeclaracionImportacion => {
+    commitAndDownloadFullXml({
+      prioritizeImport: currentImp,
+      fileName: `${currentImp.noDeclaracion || 'DUA_IMPORTACION_COMPLETA'}.xml`,
+    });
+    return currentImp;
+  };
+
+  const handleImportXmlFile = (file: File) => {
+    if (!sessionUser) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      const pkg = parseAnySigaXml(text, createEmptyDua(sessionUser), file.name);
+      if (pkg.error) {
+        pushNotification('Error al importar XML', pkg.error, file.name, 'error');
+        return;
+      }
+      handleApplyParsedPackage(pkg, file.name);
+    };
+    reader.readAsText(file);
+  };
+
   const handleResetDemo = () => {
     localStorage.removeItem(STORAGE_KEY);
     setDuas(INITIAL_DUAS);
@@ -462,7 +706,12 @@ export default function App() {
     setCargaEntrada(INITIAL_CARGA_ENTRADA);
     setCorrecciones(INITIAL_CORRECCIONES);
     setNotifications(INITIAL_NOTIFICATIONS);
+    setStudentReview(null);
     setEditingDua(null);
+    setActiveExportDraft(null);
+    setActiveImportDraft(null);
+    setExportFormVersion((v) => v + 1);
+    setImportFormVersion((v) => v + 1);
     setSelectedDuaId(null);
     setActiveModule(sessionUser?.perfil === 'IMPORTADOR' ? 'import-register' : 'dua-register');
   };
@@ -506,6 +755,7 @@ export default function App() {
     'cargo-entry': 'e-Aduanas > Exportación > Consulta de Entrada de la Carga',
     'correction-register': 'e-Aduanas > Exportación > Solicitud de Corrección > Nuevo [wcIC011401]',
     'correction-search': 'e-Aduanas > Exportación > Solicitud de Corrección > Buscar [wcIC011402]',
+    database: 'e-Aduanas > Base de Datos Maestra (RNCs, Áreas y XML Completo)',
     'my-page': 'Mi Página > Bandeja de Documento > Listado de Doc.',
     'dgii-bridge': 'Integración Fiscal DGII > Cruce e-CF 46 / NCF 16 / Formato 607 / IT-1',
     'manual-guide': 'Ayuda > Guía Oficial Manual DGA Exportación (PDF)',
@@ -514,7 +764,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="no-print bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-8 sticky top-0 z-30">
+      <header className="no-print bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-6 sticky top-0 z-30">
         {/* Zone 1: Brand Title (single line) */}
         <div className="flex items-center gap-3 shrink-0">
           <button
@@ -536,8 +786,8 @@ export default function App() {
           </button>
         </div>
 
-        {/* Zone 2: 5 concise single-line nav links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+        {/* Zone 2: Concise single-line nav links */}
+        <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600">
           <button
             type="button"
             onClick={() => navigateTo('import-register')}
@@ -551,10 +801,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setEditingDua(null);
-              navigateTo('dua-register');
-            }}
+            onClick={() => navigateTo('dua-register')}
             className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
               activeModule === 'dua-register' || activeModule === 'dua-search'
                 ? 'border-[#0B3B60] text-[#0B3B60] font-semibold'
@@ -562,6 +809,17 @@ export default function App() {
             }`}
           >
             Exportación
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateTo('database')}
+            className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+              activeModule === 'database'
+                ? 'border-[#0B3B60] text-[#0B3B60] font-semibold'
+                : 'border-transparent hover:text-slate-900'
+            }`}
+          >
+            Base de Datos
           </button>
           <button
             type="button"
@@ -703,10 +961,7 @@ export default function App() {
                 <div className="pl-2 mt-1 space-y-0.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingDua(null);
-                      navigateTo('dua-register');
-                    }}
+                    onClick={() => navigateTo('dua-register')}
                     className={`w-full px-2.5 py-2 rounded text-left flex items-center gap-2 transition-colors ${
                       activeModule === 'dua-register'
                         ? 'bg-sky-50 text-[#0B3B60] font-semibold'
@@ -774,8 +1029,21 @@ export default function App() {
 
             <div className="pt-2 border-t border-slate-200 space-y-0.5">
               <div className="px-2.5 py-1 text-[11px] font-bold text-slate-500 uppercase">
-                DGII & Seguimiento
+                Base de Datos & DGII
               </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('database')}
+                className={`w-full px-2.5 py-2 rounded text-left flex items-center gap-2 transition-colors ${
+                  activeModule === 'database'
+                    ? 'bg-sky-50 text-[#0B3B60] font-semibold'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Database className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Base de Datos (RNC / XML)</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => navigateTo('dgii-bridge')}
@@ -822,10 +1090,19 @@ export default function App() {
         <main className="flex-1 p-4 sm:p-6 pb-16 min-w-0 max-w-[1440px]">
           {activeModule === 'dua-register' && (
             <DuaFormView
-              key={editingDua ? editingDua.id : `new-${sessionUser.perfil}`}
+              key={`dua-form-${sessionUser.perfil}-${exportFormVersion}`}
               sessionUser={sessionUser}
-              initialDua={editingDua}
+              initialDua={editingDua || activeExportDraft}
               existingDuas={duas}
+              customDb={customDb}
+              onUpdateCustomDb={setCustomDb}
+              onImportFullPackage={handleApplyParsedPackage}
+              onDraftChange={setActiveExportDraft}
+              onResetNewDraft={() => {
+                setEditingDua(null);
+                setActiveExportDraft(null);
+              }}
+              onExportFullFromDua={handleExportFullFromDua}
               onSaveTemporal={handleSaveTemporal}
               onPresentDua={handlePresentDua}
               onGoToList={() => navigateTo('dua-search')}
@@ -842,13 +1119,20 @@ export default function App() {
             <DuaSearchAndDetailView
               duas={duas}
               selectedDuaId={selectedDuaId}
+              sessionUser={sessionUser}
+              customDb={customDb}
+              onExportFullDua={(d) => handleExportFullFromDua(d)}
               onSelectDua={(id) => setSelectedDuaId(id)}
               onCreateNew={() => {
                 setEditingDua(null);
+                setActiveExportDraft(null);
+                setExportFormVersion((v) => v + 1);
                 navigateTo('dua-register');
               }}
               onEditTemporal={(d) => {
                 setEditingDua(d);
+                setActiveExportDraft(d);
+                setExportFormVersion((v) => v + 1);
                 navigateTo('dua-register');
               }}
               onDeleteTemporal={(id) => {
@@ -893,10 +1177,17 @@ export default function App() {
 
           {(activeModule === 'import-register' || activeModule === 'import-search') && (
             <ImportacionView
-              key={`imp-${sessionUser.perfil}-${sessionUser.rncEmpresa}`}
+              key={`imp-form-${sessionUser.perfil}-${importFormVersion}`}
               mode={activeModule === 'import-register' ? 'register' : 'search'}
               sessionUser={sessionUser}
               importaciones={importaciones}
+              initialDraft={activeImportDraft}
+              customDb={customDb}
+              onUpdateCustomDb={setCustomDb}
+              onDraftChange={setActiveImportDraft}
+              onResetNewDraft={() => setActiveImportDraft(null)}
+              onImportFullPackage={handleApplyParsedPackage}
+              onExportFullFromImport={handleExportFullFromImport}
               onSwitchMode={(m) => navigateTo(m === 'register' ? 'import-register' : 'import-search')}
               onSaveTemporal={handleSaveImportTemporal}
               onPresentImport={handlePresentImport}
@@ -905,6 +1196,44 @@ export default function App() {
               }
               onPayLiquidation={handlePayImportLiquidation}
               onSimulateOfficerAction={handleSimulateImportOfficerAction}
+            />
+          )}
+
+          {activeModule === 'database' && (
+            <DatabaseView
+              sessionUser={sessionUser}
+              customDb={customDb}
+              duas={
+                hasDuaDraftChanges(activeExportDraft, sessionUser) && activeExportDraft
+                  ? upsertDuaFirst(duas, activeExportDraft)
+                  : duas
+              }
+              importaciones={
+                hasImportDraftChanges(activeImportDraft, sessionUser) && activeImportDraft
+                  ? upsertImportFirst(importaciones, activeImportDraft)
+                  : importaciones
+              }
+              correcciones={correcciones}
+              cargaEntradaCount={cargaEntrada.length}
+              hasActiveExportDraft={hasDuaDraftChanges(activeExportDraft, sessionUser)}
+              hasActiveImportDraft={hasImportDraftChanges(activeImportDraft, sessionUser)}
+              studentReview={studentReview}
+              onUpdateCustomDb={setCustomDb}
+              onExportFullXml={handleExportFullXml}
+              onImportXmlFile={handleImportXmlFile}
+              onClearStudentReview={() => setStudentReview(null)}
+              onNavigateModule={navigateTo}
+              onOpenDuaInForm={(d) => {
+                setEditingDua(d);
+                setActiveExportDraft(d);
+                setExportFormVersion((v) => v + 1);
+                navigateTo('dua-register');
+              }}
+              onOpenImportInForm={(imp) => {
+                setActiveImportDraft(imp);
+                setImportFormVersion((v) => v + 1);
+                navigateTo('import-register');
+              }}
             />
           )}
 

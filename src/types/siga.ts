@@ -33,6 +33,7 @@ export type ActiveModule =
   | 'dua-search'
   | 'import-register'
   | 'import-search'
+  | 'database'
   | 'cargo-entry'
   | 'correction-register'
   | 'correction-search'
@@ -435,3 +436,34 @@ export interface DeclaracionImportacion {
   metodoPago?: string;
   referenciaPago?: string;
 }
+
+export interface CustomDatabaseStore {
+  rncsEmpresas: ExportadorInfo[];
+  administraciones: AdministracionAduana[];
+  puertos: PuertoInfo[];
+  paises: PaisInfo[];
+  transportistas: EmpresaTransportista[];
+  compradores: CompradorInfo[];
+  proveedores: ProveedorExtranjero[];
+  almacenes: AlmacenInfo[];
+  regimenes: RegimenAduanero[];
+  acuerdos: AcuerdoComercial[];
+  codigosSa: CodigoSA[];
+  productos: ProductoCatalogo[];
+  certificados: CertificadoOrigenCatalogo[];
+}
+
+export interface StudentReviewInfo {
+  nombreAlumno: string;
+  cedulaAlumno: string;
+  perfilAlumno: AduaneroProfile;
+  empresaAlumno: string;
+  rncAlumno: string;
+  fechaExportacion: string;
+  archivoOrigen?: string;
+  totalRncsAgregados: number;
+  totalDuasExportacion: number;
+  totalImportaciones: number;
+  totalCorrecciones: number;
+}
+

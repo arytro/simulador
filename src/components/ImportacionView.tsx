@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Plus,
@@ -13,8 +13,12 @@ import {
   ArrowLeft,
   Calculator,
   AlertTriangle,
+  Download,
+  Upload,
+  Eraser,
 } from 'lucide-react';
 import {
+  CustomDatabaseStore,
   DeclaracionImportacion,
   DuaStatus,
   ImportacionItem,
@@ -24,50 +28,25 @@ import {
   ACUERDOS_COMERCIALES,
   ADMINISTRACIONES_ADUANA,
   ALMACENES_IMPORTACION,
+  EXPORTADORES_CATALOGO,
+  INITIAL_DUAS,
   PAISES_CATALOGO,
   PROVEEDORES_EXTRANJEROS,
   PUERTOS_CATALOGO,
   REGIMENES_IMPORTACION,
 } from '../data/catalogs';
 import {
+  extractCustomEntitiesFromImportacion,
   formatMoney,
+  generateImportacionXml,
   generateImportDeclarationNumber,
   getTodayDdMmYyyy,
+  parseAnySigaXml,
+  ParsedSigaPackage,
   recalculateImportTotals,
   validateRncOrCedula,
 } from '../utils/duaXml';
-
-const CUSTOM_IMP_CATALOG_KEY = 'siga_custom_import_catalogs_v1';
-
-interface CustomImportCatalogs {
-  admins: typeof ADMINISTRACIONES_ADUANA;
-  regimenes: typeof REGIMENES_IMPORTACION;
-  almacenes: typeof ALMACENES_IMPORTACION;
-  puertos: typeof PUERTOS_CATALOGO;
-  acuerdos: typeof ACUERDOS_COMERCIALES;
-  proveedores: typeof PROVEEDORES_EXTRANJEROS;
-  paises: typeof PAISES_CATALOGO;
-}
-
-const EMPTY_IMP_CATALOGS: CustomImportCatalogs = {
-  admins: [],
-  regimenes: [],
-  almacenes: [],
-  puertos: [],
-  acuerdos: [],
-  proveedores: [],
-  paises: [],
-};
-
-function loadCustomImportCatalogs(): CustomImportCatalogs {
-  try {
-    const raw = localStorage.getItem(CUSTOM_IMP_CATALOG_KEY);
-    if (raw) return { ...EMPTY_IMP_CATALOGS, ...JSON.parse(raw) };
-  } catch {
-    // ignore
-  }
-  return EMPTY_IMP_CATALOGS;
-}
+import { countCustomDatabaseItems, loadCustomDatabase, mergeCustomDatabases, saveCustomDatabase } from '../utils/customDatabase';
 
 type NewImpCatalogField =
   | 'admin'
@@ -83,6 +62,13 @@ interface ImportacionViewProps {
   mode: 'register' | 'search';
   sessionUser: SessionUser;
   importaciones: DeclaracionImportacion[];
+  initialDraft?: DeclaracionImportacion | null;
+  customDb?: CustomDatabaseStore;
+  onUpdateCustomDb?: (next: CustomDatabaseStore) => void;
+  onDraftChange?: (draft: DeclaracionImportacion) => void;
+  onResetNewDraft?: () => void;
+  onImportFullPackage?: (pkg: ParsedSigaPackage, fileName: string) => void;
+  onExportFullFromImport?: (currentImp: DeclaracionImportacion) => DeclaracionImportacion;
   onSwitchMode: (mode: 'register' | 'search') => void;
   onSaveTemporal: (imp: DeclaracionImportacion) => DeclaracionImportacion;
   onPresentImport: (imp: DeclaracionImportacion) => DeclaracionImportacion;
@@ -166,6 +152,13 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
   mode,
   sessionUser,
   importaciones,
+  initialDraft,
+  customDb,
+  onUpdateCustomDb,
+  onDraftChange,
+  onResetNewDraft,
+  onImportFullPackage,
+  onExportFullFromImport,
   onSwitchMode,
   onSaveTemporal,
   onPresentImport,
@@ -175,31 +168,39 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [formImp, setFormImp] = useState<DeclaracionImportacion>(() =>
-    createEmptyImportacion(sessionUser)
+    recalculateImportTotals(initialDraft || createEmptyImportacion(sessionUser))
   );
+
+  useEffect(() => {
+    onDraftChange?.(formImp);
+  }, [formImp, onDraftChange]);
+
+  const xmlFileRef = useRef<HTMLInputElement>(null);
   const [itemDraft, setItemDraft] = useState(emptyItemDraft);
   const [errors, setErrors] = useState<string[]>([]);
   const [infoDialog, setInfoDialog] = useState<{ title: string; body: string } | null>(null);
-  const [customCats, setCustomCats] = useState<CustomImportCatalogs>(() => loadCustomImportCatalogs());
+  const [localDb, setLocalDb] = useState<CustomDatabaseStore>(() => loadCustomDatabase());
+  const activeDb = customDb ?? localDb;
   const [addingField, setAddingField] = useState<NewImpCatalogField>(null);
   const [newEntryName, setNewEntryName] = useState('');
   const [newEntryCode, setNewEntryCode] = useState('');
   const [newEntryExtra, setNewEntryExtra] = useState('');
 
-  const allAdmins = useMemo(() => [...customCats.admins, ...ADMINISTRACIONES_ADUANA], [customCats.admins]);
-  const allRegimenes = useMemo(() => [...customCats.regimenes, ...REGIMENES_IMPORTACION], [customCats.regimenes]);
-  const allAlmacenes = useMemo(() => [...customCats.almacenes, ...ALMACENES_IMPORTACION], [customCats.almacenes]);
-  const allPuertos = useMemo(() => [...customCats.puertos, ...PUERTOS_CATALOGO], [customCats.puertos]);
-  const allAcuerdos = useMemo(() => [...customCats.acuerdos, ...ACUERDOS_COMERCIALES], [customCats.acuerdos]);
-  const allProveedores = useMemo(() => [...customCats.proveedores, ...PROVEEDORES_EXTRANJEROS], [customCats.proveedores]);
-  const allPaises = useMemo(() => [...customCats.paises, ...PAISES_CATALOGO], [customCats.paises]);
+  const allAdmins = useMemo(() => [...activeDb.administraciones, ...ADMINISTRACIONES_ADUANA], [activeDb.administraciones]);
+  const allRegimenes = useMemo(() => [...activeDb.regimenes, ...REGIMENES_IMPORTACION], [activeDb.regimenes]);
+  const allAlmacenes = useMemo(() => [...activeDb.almacenes, ...ALMACENES_IMPORTACION], [activeDb.almacenes]);
+  const allPuertos = useMemo(() => [...activeDb.puertos, ...PUERTOS_CATALOGO], [activeDb.puertos]);
+  const allAcuerdos = useMemo(() => [...activeDb.acuerdos, ...ACUERDOS_COMERCIALES], [activeDb.acuerdos]);
+  const allProveedores = useMemo(() => [...activeDb.proveedores, ...PROVEEDORES_EXTRANJEROS], [activeDb.proveedores]);
+  const allPaises = useMemo(() => [...activeDb.paises, ...PAISES_CATALOGO], [activeDb.paises]);
+  const allEmpresasRnc = useMemo(() => [...activeDb.rncsEmpresas, ...EXPORTADORES_CATALOGO], [activeDb.rncsEmpresas]);
 
-  const persistCustomCats = (next: CustomImportCatalogs) => {
-    setCustomCats(next);
-    try {
-      localStorage.setItem(CUSTOM_IMP_CATALOG_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
+  const persistDb = (next: CustomDatabaseStore) => {
+    if (onUpdateCustomDb) {
+      onUpdateCustomDb(next);
+    } else {
+      setLocalDb(next);
+      saveCustomDatabase(next);
     }
   };
 
@@ -208,6 +209,83 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
     setNewEntryName('');
     setNewEntryCode('');
     setNewEntryExtra('');
+  };
+
+  const syncImportEntities = (targetImp: DeclaracionImportacion): CustomDatabaseStore => {
+    const enriched = extractCustomEntitiesFromImportacion(targetImp, activeDb);
+    if (countCustomDatabaseItems(enriched) !== countCustomDatabaseItems(activeDb)) {
+      persistDb(enriched);
+    }
+    return enriched;
+  };
+
+  const handleExportImportXml = (targetImp: DeclaracionImportacion, isActiveForm = false) => {
+    if (onExportFullFromImport) {
+      const saved = onExportFullFromImport(targetImp);
+      if (isActiveForm) {
+        setFormImp(saved);
+      }
+      setInfoDialog({
+        title: 'XML Completo Exportado',
+        body: 'Se guardaron todos los cambios realizados en Exportación, Importación, Correcciones y toda la Base de Datos dentro del archivo XML.',
+      });
+      return;
+    }
+    const enrichedDb = syncImportEntities(targetImp);
+    const xml = generateImportacionXml(targetImp, { sessionUser, customDb: enrichedDb });
+    const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${targetImp.noDeclaracion || 'DUA_IMPORTACION_SIGA'}.xml`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleXmlUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      const parsed = parseAnySigaXml(text, INITIAL_DUAS[0], file.name);
+      if (parsed.error) {
+        setErrors([parsed.error]);
+        return;
+      }
+      const dbCount = countCustomDatabaseItems(parsed.customDb);
+      if (dbCount > 0) {
+        persistDb(mergeCustomDatabases(activeDb, parsed.customDb));
+      }
+      if (onImportFullPackage) {
+        onImportFullPackage(parsed, file.name);
+      }
+      if (parsed.importaciones.length > 0) {
+        setFormImp(parsed.importaciones[0]);
+        setErrors([]);
+        setInfoDialog({
+          title: 'XML Importado Correctamente',
+          body: `Se cargó la declaración desde "${file.name}" junto con ${dbCount} registro(s) de Base de Datos.`,
+        });
+      } else if (dbCount > 0 || parsed.duas.length > 0) {
+        setErrors([]);
+        setInfoDialog({
+          title: 'Paquete XML Procesado',
+          body: `Se cargaron ${dbCount} registro(s) en Base de Datos y ${parsed.duas.length} DUA(s) de Exportación.`,
+        });
+      } else {
+        setErrors(['El archivo XML no contiene una declaración de importación o datos reconocibles.']);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleNewDraft = () => {
+    setFormImp(createEmptyImportacion(sessionUser));
+    setItemDraft(emptyItemDraft());
+    setErrors([]);
+    onResetNewDraft?.();
   };
 
   const handleSaveNewCatalogEntry = () => {
@@ -223,11 +301,11 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
         tipo: 'Marítima' as const,
         puertoDefault: 'DOHAI',
       };
-      persistCustomCats({ ...customCats, admins: [entry, ...customCats.admins] });
+      persistDb({ ...activeDb, administraciones: [entry, ...activeDb.administraciones] });
       setFormImp((p) => ({ ...p, adminCodigo: entry.codigo, adminNombre: entry.nombre }));
     } else if (addingField === 'regimen') {
       const entry = { codigo: code, nombre, descripcion: 'Régimen agregado por usuario' };
-      persistCustomCats({ ...customCats, regimenes: [entry, ...customCats.regimenes] });
+      persistDb({ ...activeDb, regimenes: [entry, ...activeDb.regimenes] });
       setFormImp((p) => ({ ...p, regimenCodigo: entry.codigo, regimenNombre: entry.nombre }));
     } else if (addingField === 'almacen') {
       const entry = {
@@ -236,7 +314,7 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
         adminCodigo: formImp.adminCodigo || '10030',
         tipo: newEntryExtra.trim() || 'Depósito Fiscal',
       };
-      persistCustomCats({ ...customCats, almacenes: [entry, ...customCats.almacenes] });
+      persistDb({ ...activeDb, almacenes: [entry, ...activeDb.almacenes] });
       setFormImp((p) => ({ ...p, almacenCodigo: entry.codigo, almacenNombre: entry.nombre }));
     } else if (addingField === 'puerto') {
       const entry = {
@@ -248,11 +326,11 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
         paisCodigo: '214',
         paisNombre: 'REPÚBLICA DOMINICANA',
       };
-      persistCustomCats({ ...customCats, puertos: [entry, ...customCats.puertos] });
+      persistDb({ ...activeDb, puertos: [entry, ...activeDb.puertos] });
       setFormImp((p) => ({ ...p, puertoLlegadaCodigo: entry.codigoPuerto, puertoLlegadaNombre: entry.nombrePuerto }));
     } else if (addingField === 'acuerdo') {
       const entry = { codigo: code, nombre, descripcion: 'Acuerdo comercial agregado por usuario' };
-      persistCustomCats({ ...customCats, acuerdos: [entry, ...customCats.acuerdos] });
+      persistDb({ ...activeDb, acuerdos: [entry, ...activeDb.acuerdos] });
       setFormImp((p) => ({ ...p, acuerdoCodigo: entry.codigo, acuerdoNombre: entry.nombre }));
     } else if (addingField === 'proveedor') {
       const entry = {
@@ -264,7 +342,7 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
         direccion: 'REGISTRO MANUAL',
         email: '',
       };
-      persistCustomCats({ ...customCats, proveedores: [entry, ...customCats.proveedores] });
+      persistDb({ ...activeDb, proveedores: [entry, ...activeDb.proveedores] });
       setFormImp((p) => ({
         ...p,
         proveedorNombre: entry.nombre,
@@ -278,7 +356,7 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
         nombre,
         iso2: (newEntryExtra.trim() || nombre.slice(0, 2)).toUpperCase(),
       };
-      persistCustomCats({ ...customCats, paises: [entry, ...customCats.paises] });
+      persistDb({ ...activeDb, paises: [entry, ...activeDb.paises] });
       setFormImp((p) => ({ ...p, proveedorPaisCodigo: entry.codigo, proveedorPaisNombre: entry.nombre }));
     }
     setAddingField(null);
@@ -363,11 +441,12 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
         formImp.noDeclaracion || generateImportDeclarationNumber(formImp.adminCodigo, importaciones),
       estado: 'Temporal',
     };
+    syncImportEntities(toSave);
     const saved = onSaveTemporal(toSave);
     setFormImp(saved);
     setInfoDialog({
       title: 'Declaración de Importación Guardada (Temporal)',
-      body: `Se guardó el borrador ${saved.noDeclaracion}. Puede seguir editándolo o presentarlo a la DGA.`,
+      body: `Se guardó el borrador ${saved.noDeclaracion} y sus registros en Base de Datos. Puede seguir editándolo o presentarlo a la DGA.`,
     });
   };
 
@@ -385,6 +464,7 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
       return;
     }
     setErrors([]);
+    syncImportEntities(formImp);
     const presented = onPresentImport(formImp);
     setFormImp(presented);
     setInfoDialog({
@@ -413,6 +493,14 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleExportImportXml(selectedDetail)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exportar XML
+            </button>
             {selectedDetail.estado === 'Temporal' && (
               <>
                 <button
@@ -721,6 +809,38 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={xmlFileRef}
+            type="file"
+            accept=".xml,text/xml"
+            onChange={handleXmlUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={handleNewDraft}
+            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded flex items-center gap-1.5"
+          >
+            <Eraser className="w-3.5 h-3.5" />
+            Nuevo
+          </button>
+          <button
+            type="button"
+            onClick={() => xmlFileRef.current?.click()}
+            disabled={isLocked}
+            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0B3B60] hover:bg-[#092e4b] disabled:opacity-50 rounded flex items-center gap-1.5"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Importar XML
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExportImportXml(formImp, true)}
+            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Exportar XML
+          </button>
           <button
             type="button"
             onClick={handleGuardar}
@@ -974,6 +1094,35 @@ export const ImportacionView: React.FC<ImportacionViewProps> = ({
             <span className="text-[11px] text-slate-500">Perfil activo: {sessionUser.perfil}</span>
           </div>
           <div className="p-4 space-y-2.5">
+            {!isLocked && (
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Cargar desde Base de Datos (RNCs guardados)</label>
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const found = allEmpresasRnc.find((r) => `${r.documentoNumero}|${r.nombre}` === e.target.value);
+                    if (found) {
+                      setFormImp((prev) => ({
+                        ...prev,
+                        importadorNombre: found.nombre,
+                        importadorDocTipo: found.documentoTipo,
+                        importadorDocNumero: found.documentoNumero,
+                        importadorDireccion: found.direccion,
+                        importadorEmail: found.email,
+                      }));
+                    }
+                  }}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                >
+                  <option value="">-- Seleccionar RNC de Base de Datos o escribir manualmente --</option>
+                  {allEmpresasRnc.map((emp) => (
+                    <option key={`${emp.codigo}-${emp.documentoNumero}-${emp.nombre}`} value={`${emp.documentoNumero}|${emp.nombre}`}>
+                      [{emp.documentoNumero}] {emp.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
               <label className="block font-medium text-slate-700 mb-1"><span className="text-red-600 font-bold mr-1">*</span>Nombre / Razón Social</label>
               <input

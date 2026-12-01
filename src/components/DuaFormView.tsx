@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Eraser,
@@ -25,6 +25,7 @@ import {
   CodigoSA,
   CompradorInfo,
   ContenedorItem,
+  CustomDatabaseStore,
   DeclaracionDUA,
   DetalleMercanciaItem,
   DocumentoAdjuntoItem,
@@ -43,22 +44,32 @@ import {
   TIPOS_DOCUMENTO,
 } from '../data/catalogs';
 import {
+  extractCustomEntitiesFromDua,
   formatMoney,
   generateDeclarationNumber,
   generateDuaXml,
   getTodayDdMmYyyy,
+  parseAnySigaXml,
   parseDuaXml,
+  ParsedSigaPackage,
   recalculateDuaTotals,
   validateDuaForSubmission,
   validateEcfOrNcf,
   validateRncOrCedula,
 } from '../utils/duaXml';
+import { countCustomDatabaseItems, mergeCustomDatabases } from '../utils/customDatabase';
 import { LookupKind, LookupModal } from './LookupModal';
 
 interface DuaFormViewProps {
   sessionUser: SessionUser;
   initialDua: DeclaracionDUA | null;
   existingDuas: DeclaracionDUA[];
+  customDb: CustomDatabaseStore;
+  onUpdateCustomDb: (next: CustomDatabaseStore) => void;
+  onImportFullPackage?: (pkg: ParsedSigaPackage, fileName: string) => void;
+  onDraftChange?: (draft: DeclaracionDUA) => void;
+  onResetNewDraft?: () => void;
+  onExportFullFromDua?: (currentDua: DeclaracionDUA) => DeclaracionDUA;
   onSaveTemporal: (dua: DeclaracionDUA) => DeclaracionDUA;
   onPresentDua: (dua: DeclaracionDUA) => { dua: DeclaracionDUA; eged: string };
   onGoToList: () => void;
@@ -189,6 +200,12 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
   sessionUser,
   initialDua,
   existingDuas,
+  customDb,
+  onUpdateCustomDb,
+  onImportFullPackage,
+  onDraftChange,
+  onResetNewDraft,
+  onExportFullFromDua,
   onSaveTemporal,
   onPresentDua,
   onGoToList,
@@ -199,6 +216,10 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
   const [dua, setDua] = useState<DeclaracionDUA>(() =>
     recalculateDuaTotals(initialDua || createEmptyDua(sessionUser))
   );
+
+  useEffect(() => {
+    onDraftChange?.(dua);
+  }, [dua, onDraftChange]);
   const [showXmlPanel, setShowXmlPanel] = useState(false);
   const [xmlFeedback, setXmlFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
   const [lookupKind, setLookupKind] = useState<LookupKind | null>(null);
@@ -231,8 +252,8 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
   }, [docDraft.tipoDocumento, docDraft.noReferencia]);
 
   const saMetadata = useMemo(
-    () => CODIGOS_SA_CATALOGO.find((c) => c.codigo === detDraft.codigoSA),
-    [detDraft.codigoSA]
+    () => [...customDb.codigosSa, ...CODIGOS_SA_CATALOGO].find((c) => c.codigo === detDraft.codigoSA),
+    [detDraft.codigoSA, customDb.codigosSa]
   );
 
   const updateField = <K extends keyof DeclaracionDUA>(field: K, value: DeclaracionDUA[K]) => {
@@ -251,15 +272,38 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       const text = String(reader.result || '');
-      const parsed = parseDuaXml(text, createEmptyDua(sessionUser));
-      if (parsed.error || !parsed.dua) {
+      const parsed = parseAnySigaXml(text, createEmptyDua(sessionUser), file.name);
+      if (parsed.error) {
         setXmlFeedback({ type: 'error', text: parsed.error || 'Error al leer XML.' });
-      } else {
-        setDua(parsed.dua);
+        return;
+      }
+
+      const customItemsCount = countCustomDatabaseItems(parsed.customDb);
+      if (customItemsCount > 0) {
+        onUpdateCustomDb(mergeCustomDatabases(customDb, parsed.customDb));
+      }
+      if (onImportFullPackage) {
+        onImportFullPackage(parsed, file.name);
+      }
+
+      if (parsed.duas.length > 0) {
+        const firstDua = parsed.duas[0];
+        setDua(firstDua);
         setValidationErrors([]);
         setXmlFeedback({
           type: 'ok',
-          text: `Archivo "${file.name}" cargado en [wcEC010101] correctamente (${parsed.dua.detalles.length} ítem(s), FOB US$ ${formatMoney(parsed.dua.valorFobTotal)}).`,
+          text: `Archivo "${file.name}" cargado correctamente (${firstDua.detalles.length} ítem(s), FOB US$ ${formatMoney(firstDua.valorFobTotal)}${customItemsCount > 0 ? `, +${customItemsCount} registro(s) importados a Base de Datos` : ''}).`,
+        });
+      } else if (customItemsCount > 0 || parsed.importaciones.length > 0) {
+        setValidationErrors([]);
+        setXmlFeedback({
+          type: 'ok',
+          text: `Archivo "${file.name}" procesado: ${customItemsCount} registro(s) cargados en Base de Datos y ${parsed.importaciones.length} declaración(es) de importación.`,
+        });
+      } else {
+        setXmlFeedback({
+          type: 'error',
+          text: 'El archivo XML no contiene una DUA o datos de Base de Datos reconocibles.',
         });
       }
     };
@@ -279,8 +323,26 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
     }
   };
 
+  const syncEntitiesToDb = (targetDua: DeclaracionDUA): CustomDatabaseStore => {
+    const enriched = extractCustomEntitiesFromDua(targetDua, customDb);
+    if (countCustomDatabaseItems(enriched) !== countCustomDatabaseItems(customDb)) {
+      onUpdateCustomDb(enriched);
+    }
+    return enriched;
+  };
+
   const handleDownloadXml = () => {
-    const xml = generateDuaXml(dua);
+    if (onExportFullFromDua) {
+      const saved = onExportFullFromDua(dua);
+      setDua(saved);
+      setXmlFeedback({
+        type: 'ok',
+        text: `Todos los cambios de Exportación, Importación y Base de Datos completa (${countCustomDatabaseItems(customDb)} registro(s) + formularios) fueron guardados y exportados en XML.`,
+      });
+      return;
+    }
+    const enrichedDb = syncEntitiesToDb(dua);
+    const xml = generateDuaXml(dua, { sessionUser, customDb: enrichedDb });
     const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -288,6 +350,20 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
     a.download = `${dua.noDeclaracion || 'DUA_BORRADOR_SIGA'}.xml`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleNewDraft = () => {
+    const fresh = createEmptyDua(sessionUser);
+    setDua(fresh);
+    setDetDraft(emptyDetalleDraft());
+    setContDraft(emptyContenedorDraft());
+    setDocDraft(emptyDocumentoDraft(sessionUser));
+    setEditingDetId(null);
+    setEditingContId(null);
+    setEditingDocId(null);
+    setValidationErrors([]);
+    setXmlFeedback(null);
+    onResetNewDraft?.();
   };
 
   const handleLookupSelect = (item: unknown) => {
@@ -557,11 +633,12 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
       noDeclaracion: dua.noDeclaracion || generateDeclarationNumber(dua.adminCodigo, existingDuas),
       estado: 'Temporal' as const,
     };
+    syncEntitiesToDb(toSave);
     const saved = onSaveTemporal(toSave);
     setDua(saved);
     setSuccessDialog({
       title: 'Declaración Guardada como Temporal',
-      message: `La declaración ${saved.noDeclaracion} fue almacenada como Temporal. Puede modificarla, generar su XML o presentarla definitivamente cuando esté lista.`,
+      message: `La declaración ${saved.noDeclaracion} fue almacenada como Temporal junto con sus registros en Base de Datos. Puede modificarla, generar su XML o presentarla definitivamente cuando esté lista.`,
       dua: saved,
     });
   };
@@ -574,6 +651,7 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
       return;
     }
     setValidationErrors([]);
+    syncEntitiesToDb(dua);
     const result = onPresentDua(dua);
     setDua(result.dua);
     setSuccessDialog({
@@ -606,6 +684,15 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
 
         {/* SIGA Action Toolbar */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleNewDraft}
+            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            title="Iniciar nueva declaración en blanco"
+          >
+            <Eraser className="w-3.5 h-3.5" />
+            Nuevo
+          </button>
           <button
             type="button"
             onClick={() => setShowXmlPanel(!showXmlPanel)}
@@ -1705,6 +1792,8 @@ export const DuaFormView: React.FC<DuaFormViewProps> = ({
         onSelect={handleLookupSelect}
         filterSA={detDraft.codigoSA}
         duas={existingDuas}
+        customDb={customDb}
+        onUpdateCustomDb={onUpdateCustomDb}
       />
 
       {/* SIGA Information Dialog (Page 22) */}

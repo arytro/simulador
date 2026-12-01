@@ -13,7 +13,8 @@ import {
   REGIMENES_ADUANEROS,
   TRANSPORTISTAS_CATALOGO,
 } from '../data/catalogs';
-import { DeclaracionDUA } from '../types/siga';
+import { CustomDatabaseStore, DeclaracionDUA } from '../types/siga';
+import { loadCustomDatabase, saveCustomDatabase } from '../utils/customDatabase';
 
 export type LookupKind =
   | 'admin'
@@ -38,48 +39,8 @@ interface LookupModalProps {
   onSelect: (item: unknown) => void;
   filterSA?: string;
   duas?: DeclaracionDUA[];
-}
-
-const CUSTOM_CATALOG_KEY = 'siga_custom_catalogs_v1';
-
-interface CustomCatalogStore {
-  admin: typeof ADMINISTRACIONES_ADUANA;
-  puerto: typeof PUERTOS_CATALOGO;
-  pais: typeof PAISES_CATALOGO;
-  transportista: typeof TRANSPORTISTAS_CATALOGO;
-  exportador: typeof EXPORTADORES_CATALOGO;
-  comprador: typeof COMPRADORES_CATALOGO;
-  regimen: typeof REGIMENES_ADUANEROS;
-  acuerdo: typeof ACUERDOS_COMERCIALES;
-  codigoSa: typeof CODIGOS_SA_CATALOGO;
-  producto: typeof PRODUCTOS_CATALOGO;
-  certificado: typeof CERTIFICADOS_ORIGEN_CATALOGO;
-}
-
-const EMPTY_CUSTOM_STORE: CustomCatalogStore = {
-  admin: [],
-  puerto: [],
-  pais: [],
-  transportista: [],
-  exportador: [],
-  comprador: [],
-  regimen: [],
-  acuerdo: [],
-  codigoSa: [],
-  producto: [],
-  certificado: [],
-};
-
-function loadCustomStore(): CustomCatalogStore {
-  try {
-    const raw = localStorage.getItem(CUSTOM_CATALOG_KEY);
-    if (raw) {
-      return { ...EMPTY_CUSTOM_STORE, ...JSON.parse(raw) };
-    }
-  } catch {
-    // ignore
-  }
-  return EMPTY_CUSTOM_STORE;
+  customDb?: CustomDatabaseStore;
+  onUpdateCustomDb?: (next: CustomDatabaseStore) => void;
 }
 
 const TITLES: Record<LookupKind, string> = {
@@ -106,10 +67,14 @@ export const LookupModal: React.FC<LookupModalProps> = ({
   onSelect,
   filterSA,
   duas = [],
+  customDb,
+  onUpdateCustomDb,
 }) => {
   const [query, setQuery] = useState('');
-  const [customStore, setCustomStore] = useState<CustomCatalogStore>(() => loadCustomStore());
+  const [localDb, setLocalDb] = useState<CustomDatabaseStore>(() => loadCustomDatabase());
   const [showAddForm, setShowAddForm] = useState(false);
+
+  const activeDb = customDb ?? localDb;
 
   // Generic quick-create fields
   const [newNombre, setNewNombre] = useState('');
@@ -126,12 +91,12 @@ export const LookupModal: React.FC<LookupModalProps> = ({
     setNewExtra2('');
   }, [kind]);
 
-  const persistStore = (next: CustomCatalogStore) => {
-    setCustomStore(next);
-    try {
-      localStorage.setItem(CUSTOM_CATALOG_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
+  const persistStore = (next: CustomDatabaseStore) => {
+    if (onUpdateCustomDb) {
+      onUpdateCustomDb(next);
+    } else {
+      setLocalDb(next);
+      saveCustomDatabase(next);
     }
   };
 
@@ -140,7 +105,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
     if (!kind) return [];
     switch (kind) {
       case 'admin':
-        return [...customStore.admin, ...ADMINISTRACIONES_ADUANA].filter(
+        return [...activeDb.administraciones, ...ADMINISTRACIONES_ADUANA].filter(
           (a) =>
             a.codigo.toLowerCase().includes(q) ||
             a.nombre.toLowerCase().includes(q) ||
@@ -148,7 +113,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
         );
       case 'deposito':
       case 'puerto':
-        return [...customStore.puerto, ...PUERTOS_CATALOGO].filter(
+        return [...activeDb.puertos, ...PUERTOS_CATALOGO].filter(
           (p) =>
             p.codigoPuerto.toLowerCase().includes(q) ||
             p.nombrePuerto.toLowerCase().includes(q) ||
@@ -157,58 +122,58 @@ export const LookupModal: React.FC<LookupModalProps> = ({
       case 'pais-destino':
       case 'pais-transportista':
       case 'pais-origen':
-        return [...customStore.pais, ...PAISES_CATALOGO].filter(
+        return [...activeDb.paises, ...PAISES_CATALOGO].filter(
           (p) =>
             p.codigo.toLowerCase().includes(q) ||
             p.nombre.toLowerCase().includes(q) ||
             p.iso2.toLowerCase().includes(q)
         );
       case 'transportista':
-        return [...customStore.transportista, ...TRANSPORTISTAS_CATALOGO].filter(
+        return [...activeDb.transportistas, ...TRANSPORTISTAS_CATALOGO].filter(
           (t) =>
             t.nombre.toLowerCase().includes(q) ||
             t.codigo.toLowerCase().includes(q) ||
             t.documentoNumero.toLowerCase().includes(q)
         );
       case 'exportador':
-        return [...customStore.exportador, ...EXPORTADORES_CATALOGO].filter(
+        return [...activeDb.rncsEmpresas, ...EXPORTADORES_CATALOGO].filter(
           (e) =>
             e.nombre.toLowerCase().includes(q) ||
             e.documentoNumero.toLowerCase().includes(q) ||
             e.ciudad.toLowerCase().includes(q)
         );
       case 'comprador':
-        return [...customStore.comprador, ...COMPRADORES_CATALOGO].filter(
+        return [...activeDb.compradores, ...COMPRADORES_CATALOGO].filter(
           (c) =>
             c.nombre.toLowerCase().includes(q) ||
             c.documentoNumero.toLowerCase().includes(q) ||
             c.nacionalidadNombre.toLowerCase().includes(q)
         );
       case 'regimen':
-        return [...customStore.regimen, ...REGIMENES_ADUANEROS].filter(
+        return [...activeDb.regimenes, ...REGIMENES_ADUANEROS].filter(
           (r) =>
             r.codigo.toLowerCase().includes(q) ||
             r.nombre.toLowerCase().includes(q)
         );
       case 'acuerdo':
-        return [...customStore.acuerdo, ...ACUERDOS_COMERCIALES].filter(
+        return [...activeDb.acuerdos, ...ACUERDOS_COMERCIALES].filter(
           (a) =>
             a.codigo.toLowerCase().includes(q) ||
             a.nombre.toLowerCase().includes(q)
         );
       case 'codigo-sa':
-        return [...customStore.codigoSa, ...CODIGOS_SA_CATALOGO].filter(
+        return [...activeDb.codigosSa, ...CODIGOS_SA_CATALOGO].filter(
           (s) =>
             s.codigo.toLowerCase().includes(q) ||
             s.categoria.toLowerCase().includes(q) ||
             s.subCategoria.toLowerCase().includes(q)
         );
       case 'producto':
-        return [...customStore.producto, ...PRODUCTOS_CATALOGO].filter((p) => {
+        return [...activeDb.productos, ...PRODUCTOS_CATALOGO].filter((p) => {
           const saMatch =
             !filterSA ||
             p.codigoSA.startsWith(filterSA.slice(0, 4)) ||
-            customStore.producto.some((cp) => cp.codigoProducto === p.codigoProducto);
+            activeDb.productos.some((cp) => cp.codigoProducto === p.codigoProducto);
           const qMatch =
             !q ||
             p.nombreProducto.toLowerCase().includes(q) ||
@@ -217,7 +182,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           return saMatch && qMatch;
         });
       case 'certificado-origen':
-        return [...customStore.certificado, ...CERTIFICADOS_ORIGEN_CATALOGO].filter(
+        return [...activeDb.certificados, ...CERTIFICADOS_ORIGEN_CATALOGO].filter(
           (c) =>
             c.noCertificado.toLowerCase().includes(q) ||
             c.codigoSA.toLowerCase().includes(q) ||
@@ -235,7 +200,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
       default:
         return [];
     }
-  }, [kind, query, filterSA, duas, customStore]);
+  }, [kind, query, filterSA, duas, activeDb]);
 
   if (!kind) return null;
 
@@ -264,7 +229,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           tipo: 'Marítima' as const,
           puertoDefault: 'DOSDQ',
         };
-        persistStore({ ...customStore, admin: [created, ...customStore.admin] });
+        persistStore({ ...activeDb, administraciones: [created, ...activeDb.administraciones] });
         break;
       }
       case 'deposito':
@@ -279,7 +244,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           paisCodigo: '214',
           paisNombre: 'REPÚBLICA DOMINICANA',
         };
-        persistStore({ ...customStore, puerto: [created, ...customStore.puerto] });
+        persistStore({ ...activeDb, puertos: [created, ...activeDb.puertos] });
         break;
       }
       case 'pais-destino':
@@ -290,7 +255,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           nombre: nombreVal,
           iso2: (newExtra1.trim() || nombreVal.slice(0, 2)).toUpperCase(),
         };
-        persistStore({ ...customStore, pais: [created, ...customStore.pais] });
+        persistStore({ ...activeDb, paises: [created, ...activeDb.paises] });
         break;
       }
       case 'transportista': {
@@ -305,13 +270,13 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           nacionalidadNombre: 'REPÚBLICA DOMINICANA',
           medioDefault: '[HR32-1] MARÍTIMAS',
         };
-        persistStore({ ...customStore, transportista: [created, ...customStore.transportista] });
+        persistStore({ ...activeDb, transportistas: [created, ...activeDb.transportistas] });
         break;
       }
       case 'exportador': {
         created = {
           codigo: `EXP-${codeSuffix}`,
-          tipo: 'Export Company',
+          tipo: 'EXPORTADOR / IMPORTADOR',
           documentoTipo: 'RNC' as const,
           documentoNumero: newCodigo.trim() || '130000018',
           nombre: nombreVal,
@@ -325,7 +290,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           paisCodigo: '214',
           paisNombre: 'REPÚBLICA DOMINICANA',
         };
-        persistStore({ ...customStore, exportador: [created, ...customStore.exportador] });
+        persistStore({ ...activeDb, rncsEmpresas: [created, ...activeDb.rncsEmpresas] });
         break;
       }
       case 'comprador': {
@@ -341,7 +306,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           direccion: newExtra2.trim().toUpperCase() || 'EXTRANJERO',
           email: 'imports@buyer.com',
         };
-        persistStore({ ...customStore, comprador: [created, ...customStore.comprador] });
+        persistStore({ ...activeDb, compradores: [created, ...activeDb.compradores] });
         break;
       }
       case 'regimen': {
@@ -350,7 +315,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           nombre: nombreVal,
           descripcion: newExtra1.trim() || 'Régimen aduanero personalizado.',
         };
-        persistStore({ ...customStore, regimen: [created, ...customStore.regimen] });
+        persistStore({ ...activeDb, regimenes: [created, ...activeDb.regimenes] });
         break;
       }
       case 'acuerdo': {
@@ -359,7 +324,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           nombre: nombreVal,
           descripcion: newExtra1.trim() || 'Acuerdo comercial personalizado.',
         };
-        persistStore({ ...customStore, acuerdo: [created, ...customStore.acuerdo] });
+        persistStore({ ...activeDb, acuerdos: [created, ...activeDb.acuerdos] });
         break;
       }
       case 'codigo-sa': {
@@ -369,7 +334,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           subCategoria: newExtra1.trim() || 'Partida agregada por usuario',
           unidadDefault: newExtra2.trim() || 'Unidades',
         };
-        persistStore({ ...customStore, codigoSa: [created, ...customStore.codigoSa] });
+        persistStore({ ...activeDb, codigosSa: [created, ...activeDb.codigosSa] });
         break;
       }
       case 'producto': {
@@ -385,7 +350,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           organica: false,
           especificacion: nombreVal,
         };
-        persistStore({ ...customStore, producto: [created, ...customStore.producto] });
+        persistStore({ ...activeDb, productos: [created, ...activeDb.productos] });
         break;
       }
       case 'certificado-origen': {
@@ -400,7 +365,7 @@ export const LookupModal: React.FC<LookupModalProps> = ({
           paisNombre: newExtra2.trim().toUpperCase() || 'ESTADOS UNIDOS',
           fechaEmision: '01/12/2026',
         };
-        persistStore({ ...customStore, certificado: [created, ...customStore.certificado] });
+        persistStore({ ...activeDb, certificados: [created, ...activeDb.certificados] });
         break;
       }
     }
